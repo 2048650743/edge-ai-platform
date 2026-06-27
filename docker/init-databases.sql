@@ -1,0 +1,7 @@
+-- 创建各个微服务的独立数据库
+CREATE DATABASE fhgnet_auth ENCODING 'UTF8';
+CREATE DATABASE fhgnet_case ENCODING 'UTF8';
+CREATE DATABASE fhgnet_review ENCODING 'UTF8';
+CREATE DATABASE fhgnet_analytics ENCODING 'UTF8';
+CREATE DATABASE fhgnet_report ENCODING 'UTF8';
+CREATE DATABASE fhgnet_agent ENCODING 'UTF8';

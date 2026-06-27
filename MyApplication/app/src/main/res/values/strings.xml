@@ -1,0 +1,271 @@
+<resources>
+    <string name="app_name">患者端 - 医疗监测平台</string>
+
+    <!-- Tabs -->
+    <string name="tab_health">健康</string>
+    <string name="tab_collection">采集</string>
+    <string name="tab_care">管理</string>
+    <string name="tab_profile">我的</string>
+
+    <!-- Login -->
+    <string name="login_welcome">欢迎回来</string>
+    <string name="login_subtitle">登录继续您的健康之旅</string>
+    <string name="login_username">用户名</string>
+    <string name="login_password">密码</string>
+    <string name="login_username_hint">请输入用户名</string>
+    <string name="login_password_hint">请输入密码</string>
+    <string name="login_button">登录</string>
+    <string name="login_loading">登录中...</string>
+    <string name="login_no_account">还没有账号？</string>
+    <string name="login_register">立即注册</string>
+    <string name="login_prompt">请输入用户名和密码</string>
+    <string name="login_failed">登录失败</string>
+    <string name="login_response_error">登录响应数据异常</string>
+    <string name="token_expired">登录已过期，请重新登录</string>
+
+    <!-- Register -->
+    <string name="register_title">创建账号</string>
+    <string name="register_subtitle">开启您的健康管理之旅</string>
+    <string name="register_org">医疗机构</string>
+    <string name="register_name">姓名</string>
+    <string name="register_username">用户名</string>
+    <string name="register_password">密码</string>
+    <string name="register_confirm">确认密码</string>
+    <string name="register_org_hint">请选择医疗机构</string>
+    <string name="register_name_hint">请输入姓名</string>
+    <string name="register_username_hint">请输入用户名</string>
+    <string name="register_password_hint">请输入密码</string>
+    <string name="register_confirm_hint">请再次输入密码</string>
+    <string name="register_button">注册</string>
+    <string name="register_loading">注册中...</string>
+    <string name="register_success">注册成功</string>
+    <string name="register_has_account">已有账号？</string>
+    <string name="register_back_login">返回登录</string>
+    <string name="register_to_login">去登录</string>
+    <string name="register_fill_all">请填写完整信息</string>
+    <string name="register_select_org">请选择医疗机构</string>
+    <string name="register_password_mismatch">两次输入的密码不一致</string>
+    <string name="register_password_short">密码长度至少为6位</string>
+    <string name="register_username_exists">该用户名已被注册，请更换用户名</string>
+    <string name="register_failed">注册失败</string>
+
+    <!-- Health tab -->
+    <string name="health_title">健康</string>
+    <string name="health_welcome">欢迎回来，%1$s</string>
+    <string name="health_pending_advices">待确认建议</string>
+    <string name="health_pending_followups">待完成随访</string>
+    <string name="health_ecg_data">心电数据</string>
+    <string name="health_doctor_advice">医生建议</string>
+    <string name="health_followup_plan">随访计划</string>
+    <string name="health_ai_agent">心电采集</string>
+    <string name="health_agent_desc">采集心电数据并获取 AI 诊断</string>
+    <string name="health_trend">健康趋势</string>
+    <string name="health_recent_cases">最近诊断记录</string>
+    <string name="health_latest_diagnosis">最近诊断</string>
+    <string name="health_no_collection">暂无采集记录</string>
+    <string name="health_no_pending_advice">暂无待确认建议</string>
+    <string name="health_no_followup">暂无待完成随访</string>
+    <string name="health_no_data">暂无健康数据</string>
+    <string name="health_total_records">总记录</string>
+    <string name="health_diagnoses">%1$d 次诊断</string>
+
+    <!-- Collection tab -->
+    <string name="collection_title">心电采集</string>
+    <string name="collection_bind_new">绑定新设备</string>
+    <string name="collection_device_id_hint">输入设备编号</string>
+    <string name="collection_bind">绑定</string>
+    <string name="collection_my_devices">我的设备</string>
+    <string name="collection_data_collect">数据采集</string>
+    <string name="collection_start">开始采集</string>
+    <string name="collection_stop">停止采集</string>
+    <string name="collection_recording">采集中...</string>
+    <string name="collection_ready">准备就绪</string>
+    <string name="collection_history">设备数据记录</string>
+    <string name="collection_no_devices">暂无绑定设备</string>
+    <string name="collection_bind_success">绑定成功</string>
+    <string name="collection_bind_success_msg">设备已绑定！</string>
+    <string name="collection_bind_failed">绑定失败</string>
+    <string name="collection_bind_failed_msg">请检查设备编号</string>
+    <string name="collection_input_device_id">请输入设备编号</string>
+    <string name="collection_bind_first">请先绑定设备</string>
+    <string name="collection_uploading">采集完成</string>
+    <string name="collection_uploading_msg">数据已上传！</string>
+    <string name="collection_upload_success">上传成功</string>
+    <string name="collection_upload_success_msg">数据已上传！</string>
+    <string name="collection_upload_failed">上传失败</string>
+    <string name="collection_upload_failed_msg">请稍后重试</string>
+    <string name="collection_device_bound">设备已绑定！</string>
+    <string name="collection_select_device">请先绑定设备</string>
+    <string name="collection_done">采集完成</string>
+    <string name="collection_uploaded">数据已上传！</string>
+    <string name="tip">提示</string>
+
+    <!-- Care tab -->
+    <string name="care_title">健康管理</string>
+    <string name="care_advice_tab">医生建议</string>
+    <string name="care_followup_tab">随访计划</string>
+    <string name="care_no_advices">暂无医生建议</string>
+    <string name="care_no_followups">暂无随访计划</string>
+    <string name="care_acknowledge">确认建议</string>
+    <string name="care_complete_followup">标记完成</string>
+    <string name="care_ack_success">成功</string>
+    <string name="care_advice_acked">建议已确认</string>
+    <string name="care_followup_done">随访已标记为完成</string>
+    <string name="care_action_failed">操作失败</string>
+    <string name="care_valid_until">有效期至: %1$s</string>
+    <string name="advice_status_pending">待确认</string>
+    <string name="advice_status_acknowledged">已确认</string>
+    <string name="advice_status_completed">已完成</string>
+    <string name="advice_status_expired">已过期</string>
+    <string name="followup_status_scheduled">待完成</string>
+    <string name="followup_status_completed">已完成</string>
+    <string name="followup_status_cancelled">已取消</string>
+
+    <!-- Profile tab -->
+    <string name="profile_title">我的</string>
+    <string name="profile_edit">编辑资料</string>
+    <string name="profile_health_mgmt">健康管理</string>
+    <string name="profile_health_trend">健康趋势</string>
+    <string name="profile_reports">诊断报告</string>
+    <string name="profile_device_mgmt">设备管理</string>
+    <string name="profile_my_devices">我的设备</string>
+    <string name="profile_settings">设置</string>
+    <string name="profile_help">帮助</string>
+    <string name="profile_about">关于我们</string>
+    <string name="profile_change_password">修改密码</string>
+    <string name="profile_logout">退出登录</string>
+    <string name="profile_logout_confirm">确认退出</string>
+    <string name="profile_logout_msg">确定要退出登录吗？</string>
+    <string name="profile_cancel">取消</string>
+    <string name="profile_logout_btn">退出</string>
+    <string name="profile_change_password_title">修改密码</string>
+    <string name="profile_old_password_hint">请输入旧密码</string>
+    <string name="profile_new_password_hint">请输入新密码（至少6位）</string>
+    <string name="profile_password_changed">密码修改成功，请重新登录</string>
+    <string name="profile_password_change_failed">密码修改失败</string>
+    <string name="profile_confirm">确定</string>
+    <string name="profile_user_id">编号: %1$s</string>
+    <string name="profile_user_id_unassigned">编号: 未分配</string>
+    <string name="profile_tenant">机构: %1$s</string>
+
+    <!-- Case detail -->
+    <string name="case_detail_title">诊断详情</string>
+    <string name="case_waveform_preview">波形预览</string>
+    <string name="case_no_waveform">暂无波形数据</string>
+    <string name="case_diagnosis_result">诊断结果</string>
+    <string name="case_pending">待诊断</string>
+    <string name="case_doctor_advice">医生建议:</string>
+    <string name="case_doctor">医生: %1$s</string>
+    <string name="case_notes">备注</string>
+    <string name="case_related_advice">相关建议</string>
+    <string name="case_export">导出报告</string>
+    <string name="case_export_generating">生成中</string>
+    <string name="case_export_generating_msg">正在生成报告，请稍候...</string>
+    <string name="case_export_failed">导出失败</string>
+    <string name="case_export_failed_msg">无法生成报告，请稍后重试。</string>
+    <string name="case_load_waveform">加载波形</string>
+    <string name="case_full">全量</string>
+    <string name="case_5sec">5秒</string>
+    <string name="case_start_sec">开始(s)</string>
+    <string name="case_end_sec">结束(s)</string>
+    <string name="case_zoom">缩放(%)</string>
+
+    <!-- Health trend -->
+    <string name="trend_title">健康趋势</string>
+    <string name="trend_week">周</string>
+    <string name="trend_month">月</string>
+    <string name="trend_year">年</string>
+    <string name="trend_heart_rate">心率趋势</string>
+    <string name="trend_bpm">次/分</string>
+    <string name="trend_avg">平均心率</string>
+    <string name="trend_max">最高心率</string>
+    <string name="trend_min">最低心率</string>
+    <string name="trend_based_on">基于 %1$d 条记录分析</string>
+    <string name="trend_no_patient">暂无患者ID</string>
+    <string name="trend_no_data">暂无健康数据</string>
+    <string name="trend_load_failed">加载失败</string>
+
+    <!-- Reports -->
+    <string name="reports_title">诊断报告</string>
+    <string name="reports_empty">暂无诊断报告</string>
+
+    <!-- Devices -->
+    <string name="devices_title">我的设备</string>
+    <string name="devices_list">设备列表</string>
+    <string name="devices_empty">暂无绑定设备</string>
+    <string name="devices_history">设备数据记录</string>
+    <string name="devices_no_history">暂无数据</string>
+    <string name="devices_connect">连接</string>
+    <string name="devices_disconnect">断开</string>
+    <string name="devices_unbind">解绑</string>
+    <string name="devices_connected">已连接</string>
+    <string name="devices_disconnected">设备已断开</string>
+    <string name="devices_device_connected">设备已连接</string>
+    <string name="devices_unbind_confirm">解绑设备</string>
+    <string name="devices_unbind_msg">确定要解绑该设备吗？此操作不可恢复。</string>
+    <string name="devices_unbind_success">解绑成功</string>
+    <string name="devices_unbind_done">设备已解绑</string>
+    <string name="devices_unbind_failed">解绑失败</string>
+
+    <!-- Agent diagnosis -->
+    <string name="agent_title">AI Agent 诊断</string>
+    <string name="agent_start">启动诊断</string>
+    <string name="agent_multi">多 Agent 协同诊断</string>
+    <string name="agent_desc">基于 LangGraph 的多 Agent 工作流，包含分诊评估、AI推理、自我反思、多Agent辩论、RAG解释等步骤</string>
+    <string name="agent_completed">已完成</string>
+    <string name="agent_running">进行中...</string>
+    <string name="agent_error">出错</string>
+    <string name="agent_pending">等待中</string>
+    <string name="agent_diagnosis_done">诊断完成</string>
+    <string name="agent_retry">重试</string>
+    <string name="agent_missing_patient">缺少患者信息</string>
+    <string name="agent_diagnosis_result">诊断结果</string>
+    <string name="agent_diagnosis_explanation">诊断解释</string>
+    <string name="agent_confidence">置信度: %1$.1f%%</string>
+    <string name="agent_clinical">临床意义: %1$s</string>
+
+    <!-- Edit profile -->
+    <string name="edit_title">编辑资料</string>
+    <string name="edit_avatar_hint">点击更换头像</string>
+    <string name="edit_nickname">昵称</string>
+    <string name="edit_nickname_hint">请输入昵称</string>
+    <string name="edit_save">保存修改</string>
+    <string name="edit_input_nickname">请输入昵称</string>
+    <string name="edit_success">成功</string>
+    <string name="edit_updated">个人信息已更新</string>
+    <string name="edit_save_failed">保存失败</string>
+    <string name="edit_avatar_success">头像上传成功</string>
+    <string name="edit_avatar_failed">上传失败</string>
+    <string name="edit_pick_failed">选择图片失败</string>
+    <string name="edit_permission_denied">权限不足</string>
+    <string name="edit_permission_msg">需要访问相册权限才能选择图片</string>
+
+    <!-- Help -->
+    <string name="help_title">帮助</string>
+
+    <!-- About -->
+    <string name="about_title">关于我们</string>
+    <string name="about_app_name">Edge AI 健康</string>
+    <string name="about_version">Version 1.0.0</string>
+    <string name="about_desc">Edge AI 健康是一款智能心电监测与健康管理应用，通过前沿的边缘计算与人工智能技术，为您提供专业的心脏健康监测、医生在线指导、个性化随访计划等服务。</string>
+    <string name="about_contact">联系我们</string>
+    <string name="about_email">support@edge-ai-health.com</string>
+    <string name="about_website">www.edge-ai-health.com</string>
+    <string name="about_privacy">隐私政策</string>
+    <string name="about_terms">用户协议</string>
+    <string name="about_copyright">© 2026 Edge AI Health. All rights reserved.</string>
+
+    <!-- Common -->
+    <string name="ok">确定</string>
+    <string name="cancel">取消</string>
+    <string name="back">返回</string>
+    <string name="loading">加载中...</string>
+    <string name="retry">重试</string>
+    <string name="unknown">未知</string>
+    <string name="risk_high">高风险</string>
+    <string name="risk_medium">中风险</string>
+    <string name="risk_low">低风险</string>
+    <string name="risk_unknown">未知</string>
+    <string name="ecg_check">心电检查</string>
+    <string name="ecg_report">心电检查报告</string>
+</resources>

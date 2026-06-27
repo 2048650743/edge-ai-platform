@@ -1,0 +1,3 @@
+-- Analytics service database schema
+-- This service uses MongoDB for data storage, not relational database
+-- Using flyway/liquibase for migrations if needed

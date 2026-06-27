@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_health"
+        android:icon="@drawable/ic_tab_health"
+        android:title="@string/tab_health" />
+    <item
+        android:id="@+id/nav_collection"
+        android:icon="@drawable/ic_tab_collection"
+        android:title="@string/tab_collection" />
+    <item
+        android:id="@+id/nav_care"
+        android:icon="@drawable/ic_tab_care"
+        android:title="@string/tab_care" />
+    <item
+        android:id="@+id/nav_profile"
+        android:icon="@drawable/ic_tab_profile"
+        android:title="@string/tab_profile" />
+</menu>

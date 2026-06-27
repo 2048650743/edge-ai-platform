@@ -1,0 +1,125 @@
+logging:
+  level:
+    org.springframework.security: DEBUG
+    com.fhg.business: DEBUG
+  file:
+    name: logs/case-service.log
+
+server:
+  port: 8081
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+  tomcat:
+    uri-encoding: UTF-8
+
+ai:
+  base-url: ${AI_BASE_URL:lb://ai-inference-service}
+
+app:
+  cache:
+    redis:
+      ttl-seconds: ${ECG_CACHE_TTL_SECONDS:300}
+      null-ttl-seconds: ${ECG_CACHE_NULL_TTL_SECONDS:45}
+      jitter-seconds: ${ECG_CACHE_JITTER_SECONDS:120}
+      lock-seconds: ${ECG_CACHE_LOCK_SECONDS:8}
+      wait-ms: ${ECG_CACHE_WAIT_MS:80}
+      max-wait-retries: ${ECG_CACHE_MAX_WAIT_RETRIES:25}
+    local:
+      expire-seconds: ${ECG_LOCAL_CACHE_EXPIRE_SECONDS:120}
+      max-size: ${ECG_LOCAL_CACHE_MAX_SIZE:2000}
+
+spring:
+  main:
+    allow-bean-definition-overriding: true
+  config:
+    import: "optional:nacos:${spring.application.name}.yaml"
+  application:
+    name: case-service
+  cloud:
+    openfeign:
+      client:
+        config:
+          ai-inference-client:
+            connectTimeout: 5000
+            readTimeout: 30000
+            loggerLevel: basic
+          default:
+            connectTimeout: 5000
+            readTimeout: 10000
+            loggerLevel: basic
+      sentinel:
+        enabled: true
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:nacos:8848}
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+        register-enabled: ${NACOS_REGISTER_ENABLED:true}
+        grpc-port: ${NACOS_GRPC_PORT:9848}
+      config:
+        server-addr: ${NACOS_SERVER_ADDR:nacos:8848}
+        enabled: ${NACOS_CONFIG_ENABLED:true}
+        file-extension: yaml
+        group: ${NACOS_GROUP:DEFAULT_GROUP}
+        namespace: ${NACOS_NAMESPACE:}
+        grpc-port: ${NACOS_GRPC_PORT:9848}
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://postgres:5432/fhgnet_case}
+    username: ${DB_USER:fhg}
+    password: ${DB_PASSWORD:fhg123}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      auto-commit: true
+      register-mbeans: true
+      leak-detection-threshold: 60000
+  data:
+    mongodb:
+      uri: ${MONGODB_URI:mongodb://fhg:fhg123@mongodb:27017/fhgnet?authSource=admin}
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+  rabbitmq:
+    host: ${RABBITMQ_HOST:rabbitmq}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASS:guest}
+  sql:
+    init:
+      mode: always
+      encoding: UTF-8
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
+
+sentinel:
+  transport:
+    dashboard: ${SENTINEL_DASHBOARD:localhost:8080}
+    port: ${SENTINEL_PORT:8719}
+  eager: true
+
+feign:
+  sentinel:
+    enabled: true

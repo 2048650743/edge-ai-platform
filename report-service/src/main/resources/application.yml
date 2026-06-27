@@ -1,0 +1,78 @@
+logging:
+  level:
+    org.springframework.security: INFO
+    com.fhg.report: DEBUG
+  file:
+    name: logs/report-service.log
+
+server:
+  port: 8085
+
+app:
+  report:
+    dir: ${REPORT_DIR:reports}
+
+spring:
+  main:
+    allow-bean-definition-overriding: true
+  config:
+    import: "optional:nacos:${spring.application.name}.yaml?fail-fast=false"
+  application:
+    name: report-service
+  cloud:
+    openfeign:
+      client:
+        config:
+          case-service-client:
+            connectTimeout: 5000
+            readTimeout: 20000
+            loggerLevel: basic
+          default:
+            connectTimeout: 5000
+            readTimeout: 10000
+            loggerLevel: basic
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:nacos:8848}
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+        register-enabled: ${NACOS_REGISTER_ENABLED:true}
+        grpc-port: ${NACOS_GRPC_PORT:9848}
+      config:
+        server-addr: ${NACOS_SERVER_ADDR:nacos:8848}
+        enabled: ${NACOS_CONFIG_ENABLED:true}
+        file-extension: yaml
+        group: ${NACOS_GROUP:DEFAULT_GROUP}
+        namespace: ${NACOS_NAMESPACE:}
+        grpc-port: ${NACOS_GRPC_PORT:9848}
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://postgres:5432/fhgnet_report}
+    username: ${DB_USER:fhg}
+    password: ${DB_PASSWORD:fhg123}
+    driver-class-name: org.postgresql.Driver
+  sql:
+    init:
+      mode: never
+      encoding: UTF-8
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn

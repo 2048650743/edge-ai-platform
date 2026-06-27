@@ -1,0 +1,121 @@
+server:
+  port: 8080
+
+logging:
+  file:
+    name: logs/api-gateway.log
+
+spring:
+  codec:
+    max-in-memory-size: 50MB
+  jackson:
+    default-property-inclusion: non_null
+  main:
+    allow-bean-definition-overriding: true
+  config:
+    import: "optional:nacos:${spring.application.name}.yaml"
+  application:
+    name: api-gateway
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:nacos:8848}
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+        register-enabled: ${NACOS_REGISTER_ENABLED:true}
+        grpc-port: ${NACOS_GRPC_PORT:9848}
+      config:
+        server-addr: ${NACOS_SERVER_ADDR:nacos:8848}
+        enabled: ${NACOS_CONFIG_ENABLED:true}
+        file-extension: yaml
+        group: ${NACOS_GROUP:DEFAULT_GROUP}
+        namespace: ${NACOS_NAMESPACE:}
+        grpc-port: ${NACOS_GRPC_PORT:9848}
+    gateway:
+      globalcors:
+        corsConfigurations:
+          '[/**]':
+            allowedOriginPatterns: "*"
+            allowedMethods: "*"
+            allowedHeaders: "*"
+            allowCredentials: true
+      default-filters:
+        - PreserveHostHeader
+      routes:
+        - id: auth-service-route
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/auth/**
+        - id: review-service-route
+          uri: lb://review-service
+          predicates:
+            - Path=/api/reviews/**
+        - id: analytics-service-route-alerts
+          uri: lb://case-service
+          predicates:
+            - Path=/api/cases/alerts,/api/cases/alerts/**
+        - id: analytics-service-route
+          uri: lb://analytics-service
+          predicates:
+            - Path=/api/cases/trends/**,/api/cases/clusters,/api/cases/models/**
+        - id: case-service-report-route
+          uri: lb://case-service
+          predicates:
+            - Path=/api/cases/*/report
+        - id: case-service-detail-route
+          uri: lb://case-service
+          predicates:
+            - Path=/api/cases/*/signal,/api/cases/*/explain
+        - id: case-service-wild-route
+          uri: lb://case-service
+          predicates:
+            - Path=/api/cases/*
+        - id: case-service-route
+          uri: lb://case-service
+          predicates:
+            - Path=/api/cases/**
+        - id: patient-service-route
+          uri: lb://case-service
+          predicates:
+            - Path=/api/patients/**
+        - id: device-service-route
+          uri: lb://case-service
+          predicates:
+            - Path=/api/devices/**
+        - id: collection-service-route
+          uri: lb://case-service
+          predicates:
+            - Path=/api/collections/**
+        - id: advice-service-route
+          uri: lb://case-service
+          predicates:
+            - Path=/api/advice/**
+        - id: feedback-service-route
+          uri: lb://case-service
+          predicates:
+            - Path=/api/feedback/**
+        - id: followup-service-route
+          uri: lb://case-service
+          predicates:
+            - Path=/api/followups/**
+        - id: diagnosis-service-route
+          uri: lb://case-service
+          predicates:
+            - Path=/api/diagnosis/**
+        - id: worklist-service-route
+          uri: lb://case-service
+          predicates:
+            - Path=/api/worklist/**
+        - id: case-service-health
+          uri: lb://case-service
+          predicates:
+            - Path=/health
+        - id: agent-service-route
+          uri: lb://agent-service
+          predicates:
+            - Path=/api/agent/**
+          filters:
+            - RewritePath=/api/agent/(?<segment>.*), /v1/$\{segment}
+        - id: agent-service-ws-route
+          uri: lb:ws://agent-service
+          predicates:
+            - Path=/ws/agent/**
