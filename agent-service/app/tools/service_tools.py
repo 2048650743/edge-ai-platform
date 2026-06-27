@@ -15,9 +15,9 @@ async def ecg_inference(
     sampling_rate: int,
     signal: list[list[float]],
 ) -> dict:
-    """Call the AI inference service to analyze ECG signal data.
+    """调用AI推理服务分析心电图信号数据。
 
-    Returns prediction result including predicted class, confidence, risk level, etc.
+    返回预测结果，包括预测类别、置信度、风险等级等。
     """
     url = f"{settings.AI_INFERENCE_URL}/v1/inference/ecg"
     payload = {
@@ -34,7 +34,7 @@ async def ecg_inference(
 
 @tool
 async def query_case_result(request_id: str) -> dict:
-    """Query the case service for an existing analysis result by requestId."""
+    """根据requestId查询病例服务中的现有分析结果。"""
     url = f"{settings.CASE_SERVICE_URL}/api/cases/{request_id}"
     client = await get_http_client()
     response = await client.get(url)
@@ -46,7 +46,7 @@ async def query_case_result(request_id: str) -> dict:
 
 @tool
 async def query_patient_history(patient_id: str, page: int = 1, size: int = 10) -> dict:
-    """Query the case service for a patient's historical diagnosis records."""
+    """查询病例服务中患者的历史诊断记录。"""
     url = f"{settings.CASE_SERVICE_URL}/api/cases/patient/{patient_id}"
     params = {"page": page, "size": size}
     client = await get_http_client()
@@ -56,8 +56,20 @@ async def query_patient_history(patient_id: str, page: int = 1, size: int = 10) 
 
 
 @tool
+async def query_patient_info(patient_id: str) -> dict:
+    """查询患者的基本信息，包括年龄、性别、病史等。如果患者不存在会自动创建默认记录。"""
+    url = f"{settings.CASE_SERVICE_URL}/api/patients/{patient_id}"
+    client = await get_http_client()
+    response = await client.get(url)
+    if response.status_code == 404:
+        return {"error": "Patient info not found", "patient_id": patient_id}
+    response.raise_for_status()
+    return response.json()
+
+
+@tool
 async def get_ecg_signal(case_id: str) -> dict:
-    """Retrieve the raw ECG signal data for a specific case."""
+    """获取特定病例的原始心电图信号数据。"""
     url = f"{settings.CASE_SERVICE_URL}/api/cases/{case_id}/signal"
     client = await get_http_client()
     response = await client.get(url)
@@ -74,13 +86,13 @@ async def submit_review(
     comment: str,
     override_risk_level: str | None = None,
 ) -> dict:
-    """Submit a doctor's review for a diagnosis case.
+    """提交医生对诊断病例的审核结果。
 
     Args:
-        request_id: The diagnosis request ID
-        verdict: One of APPROVED, REJECTED, NEEDS_REVIEW
-        comment: Doctor's review comment
-        override_risk_level: Optional override risk level (LOW, MEDIUM, HIGH)
+        request_id: 诊断请求ID
+        verdict: 审核结果：APPROVED（通过）、REJECTED（驳回）、NEEDS_REVIEW（需要审核）
+        comment: 医生审核意见
+        override_risk_level: 可选的风险等级覆盖（LOW、MEDIUM、HIGH）
     """
     url = f"{settings.REVIEW_SERVICE_URL}/api/reviews/{request_id}"
     payload = {
@@ -98,7 +110,7 @@ async def submit_review(
 
 @tool
 async def get_review_status(request_id: str) -> dict:
-    """Check if a case has been reviewed by a doctor."""
+    """检查病例是否已被医生审核。"""
     url = f"{settings.REVIEW_SERVICE_URL}/api/reviews/{request_id}"
     client = await get_http_client()
     response = await client.get(url)
@@ -117,15 +129,15 @@ async def create_advice(
     content: str,
     valid_until: str | None = None,
 ) -> dict:
-    """Create a medical advice for a patient.
+    """为患者创建医疗建议。
 
     Args:
-        patient_id: Patient identifier
-        case_id: Associated case ID
-        advice_type: One of RETEST, CONSULTATION, MEDICATION, LIFESTYLE
-        priority: One of LOW, MEDIUM, HIGH
-        content: Advice content text
-        valid_until: Optional expiry date (ISO format)
+        patient_id: 患者ID
+        case_id: 关联的病例ID
+        advice_type: 建议类型：RETEST（复查）、CONSULTATION（会诊）、MEDICATION（用药）、LIFESTYLE（生活方式）
+        priority: 优先级：LOW（低）、MEDIUM（中）、HIGH（高）
+        content: 建议内容文本
+        valid_until: 可选的有效期（ISO格式）
     """
     url = f"{settings.CASE_SERVICE_URL}/api/cases/advice"
     payload = {
@@ -151,14 +163,14 @@ async def create_followup(
     instructions: list[str],
     scheduled_date: str | None = None,
 ) -> dict:
-    """Create a follow-up plan for a patient.
+    """为患者创建随访计划。
 
     Args:
-        patient_id: Patient identifier
-        case_id: Associated case ID
-        followup_type: Type of follow-up (e.g., RECHECK, MONITORING, CONSULTATION)
-        instructions: List of follow-up instructions
-        scheduled_date: Optional scheduled date (ISO format)
+        patient_id: 患者ID
+        case_id: 关联的病例ID
+        followup_type: 随访类型（如RECHECK复查、MONITORING监测、CONSULTATION会诊）
+        instructions: 随访指导列表
+        scheduled_date: 可选的计划日期（ISO格式）
     """
     url = f"{settings.CASE_SERVICE_URL}/api/cases/followup"
     payload = {

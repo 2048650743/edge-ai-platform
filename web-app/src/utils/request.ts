@@ -1,4 +1,4 @@
-import axios, { AxiosError, AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
+import axios, { AxiosError, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import router from '../router'
 import { useAuthStore } from '../stores/authStore'
 import { message } from './message'
@@ -14,11 +14,23 @@ function isPublicAuthPath(url?: string) {
 let isRedirecting = false
 let isLoggingOut = false
 
-const request: AxiosInstance = axios.create({
+// 响应拦截器已解包数据，返回值不再是 AxiosResponse，需要自定义类型
+interface UnwrappedAxiosInstance {
+  get<T = any>(url: string, config?: any): Promise<T>
+  post<T = any>(url: string, data?: any, config?: any): Promise<T>
+  put<T = any>(url: string, data?: any, config?: any): Promise<T>
+  delete<T = any>(url: string, config?: any): Promise<T>
+  patch<T = any>(url: string, data?: any, config?: any): Promise<T>
+  request<T = any>(config: any): Promise<T>
+  defaults: any
+  interceptors: any
+}
+
+const axiosInstance = axios.create({
   timeout: 60000
 })
 
-request.interceptors.request.use(
+axiosInstance.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const token = localStorage.getItem('token')
     const url = config.url || ''
@@ -46,7 +58,7 @@ async function refreshAuthToken() {
   }
 }
 
-request.interceptors.response.use(
+axiosInstance.interceptors.response.use(
   (response: AxiosResponse) => {
     const data = response.data
     // Auto-unwrap ApiResult envelope from case-service: {code, message, data}
@@ -78,7 +90,7 @@ request.interceptors.response.use(
           if (refreshed) {
             originalRequest.headers = originalRequest.headers || {}
             originalRequest.headers.Authorization = `Bearer ${refreshed.token}`
-            return request(originalRequest)
+            return axiosInstance(originalRequest)
           }
         }
 
@@ -95,16 +107,18 @@ request.interceptors.response.use(
       }
 
       const data: any = error.response.data
-      const message = data?.message || error.message || '请求失败'
-      return Promise.reject(new Error(message))
+      const errMsg = data?.message || error.message || '请求失败'
+      return Promise.reject(new Error(errMsg))
     }
     return Promise.reject(new Error('网络连接异常，请检查服务是否已启动'))
   }
 )
 
+// 导出类型安全的 request 实例（响应拦截器已解包数据）
+const request: UnwrappedAxiosInstance = axiosInstance as any
+export default request
+
 // 导出登出状态控制函数
 export function setLoggingOut(value: boolean) {
   isLoggingOut = value
 }
-
-export default request

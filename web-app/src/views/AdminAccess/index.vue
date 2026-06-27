@@ -131,10 +131,10 @@ async function loadAll() {
       canReadUsers.value ? getUsers() : Promise.resolve([]),
       canReadUsers.value ? getTenants() : Promise.resolve([])
     ])
-    permissions.value = permRes
-    roles.value = roleRes
-    users.value = userRes
-    tenants.value = tenantRes
+    permissions.value = (permRes || []) as Permission[]
+    roles.value = (roleRes || []) as Role[]
+    users.value = (userRes || []) as User[]
+    tenants.value = (tenantRes || []) as Tenant[]
     if (!selectedUserId.value && users.value.length > 0) {
       selectedUserId.value = users.value[0].id
       selectedRoleIds.value = roleIdsByKeys(users.value[0].roles)

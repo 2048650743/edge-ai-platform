@@ -59,6 +59,7 @@ public class HealthTrendActivity extends BaseActivity {
         findViewById(R.id.tabMonth).setOnClickListener(v -> switchPeriod("month"));
         findViewById(R.id.tabYear).setOnClickListener(v -> switchPeriod("year"));
 
+        updateTabStyle();
         refresh.setOnRefreshListener(this::loadTrends);
         loadTrends();
     }

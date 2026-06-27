@@ -17,6 +17,7 @@ export type PatientInfo = {
 
 export type DiagnosisRecord = {
   requestId: string
+  patientId?: string
   timestamp: string
   riskLevel: string
   confidence: number

@@ -10,7 +10,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.fhgnet.patientapp.R;
 import com.fhgnet.patientapp.data.model.Advice;
@@ -31,7 +30,6 @@ import java.util.List;
  */
 public class CaseDetailActivity extends BaseActivity {
 
-    private SwipeRefreshLayout refresh;
     private View llLoading;
     private View llContent;
     private TextView tvDiagnosis, tvDate, tvRisk, tvConfidence, tvDoctor, tvNotes;
@@ -60,7 +58,6 @@ public class CaseDetailActivity extends BaseActivity {
             return;
         }
 
-        refresh = findViewById(R.id.refresh);
         llLoading = findViewById(R.id.llLoading);
         llContent = findViewById(R.id.llContent);
         tvDiagnosis = findViewById(R.id.tvDiagnosis);
@@ -73,7 +70,6 @@ public class CaseDetailActivity extends BaseActivity {
         llAdvices = findViewById(R.id.llAdvices);
         llNoWaveform = findViewById(R.id.llNoWaveform);
 
-        refresh.setOnRefreshListener(this::loadData);
         loadData();
     }
 
@@ -87,7 +83,6 @@ public class CaseDetailActivity extends BaseActivity {
                 if (caseItem == null) {
                     runOnUi(() -> {
                         llLoading.setVisibility(View.GONE);
-                        refresh.setRefreshing(false);
                         toast(getString(R.string.trend_load_failed));
                     });
                     return;
@@ -125,14 +120,12 @@ public class CaseDetailActivity extends BaseActivity {
                 final DiagnosisRecord finalDiag = diagnosis;
                 runOnUi(() -> {
                     llLoading.setVisibility(View.GONE);
-                    refresh.setRefreshing(false);
                     llContent.setVisibility(View.VISIBLE);
                     renderCase(caseItem, finalDiag, finalWf, advices);
                 });
             } catch (Exception e) {
                 runOnUi(() -> {
                     llLoading.setVisibility(View.GONE);
-                    refresh.setRefreshing(false);
                     toast(getString(R.string.trend_load_failed));
                 });
             }
@@ -221,8 +214,6 @@ public class CaseDetailActivity extends BaseActivity {
             for (Advice a : advices) {
                 View item = LayoutInflater.from(this)
                         .inflate(R.layout.item_advice_compact, llAdvices, false);
-                ((TextView) item.findViewById(R.id.tvTitle))
-                        .setText(getString(R.string.case_doctor_advice));
                 ((TextView) item.findViewById(R.id.tvContent)).setText(a.getContent());
                 llAdvices.addView(item);
             }

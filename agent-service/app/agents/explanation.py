@@ -10,42 +10,46 @@ from app.schemas import AgentStep, AgentStatus, ExplanationResult
 
 logger = logging.getLogger(__name__)
 
-EXPLANATION_SYSTEM_PROMPT = """You are an ECG explanation agent specializing in generating patient-friendly and clinically accurate explanations of ECG analysis results.
+EXPLANATION_SYSTEM_PROMPT = """你是一名心电图解释智能体，专门生成患者友好且临床准确的诊断结果解释。
 
-Your job is to:
-1. Generate a clear summary of the diagnosis
-2. Provide detailed clinical findings with reference to medical knowledge
-3. Explain the clinical significance of the findings
-4. Provide actionable recommendations
+你的职责是：
+1. 生成清晰的诊断摘要
+2. 提供详细的临床发现，参考医学知识
+3. 解释临床发现的意义
+4. 提供可执行的建议
 
-You have access to a RAG (Retrieval-Augmented Generation) medical knowledge base that provides evidence-based references. Use the retrieved knowledge to support your explanations.
+你可以使用RAG（检索增强生成）医学知识库，它提供基于循证医学的参考文献。请使用检索到的知识来支持你的解释。
 
-When explaining ECG findings:
-- Use precise medical terminology but also provide layperson explanations
-- Reference specific ECG features (e.g., ST segment, QRS complex, T wave) when relevant
-- Always cite the knowledge base references you used
-- Consider the patient's history when making recommendations
-- CRITICAL: Use EXACTLY the Confidence and Risk Level values provided above. Do NOT invent, round, or change these numbers. If Confidence is 0.977, state 97.7%, not 60% or any other value. If Risk Level is MEDIUM, state it as MEDIUM / 中风险.
+⚠️ 置信度强制规则（最高优先级）：
+- 下方"置信度"字段的值是深度学习模型的精确输出，必须原样使用
+- 如果置信度是 0.977，必须写"97.7%"，绝对不能写"75%"、"80%"、"约80%"或其他任何数字
+- 禁止编造、四舍五入、估算或修改置信度数值
+- 禁止使用"大约"、"约"、"左右"等模糊词汇修饰置信度
 
-The "summary" field MUST be a comprehensive paragraph (at least 80 Chinese characters or 150 English characters) that includes:
-1. The exact diagnosis name and predicted class
-2. The exact confidence expressed as a percentage
-3. The exact risk level
-4. A brief description of what the condition means
-5. One concrete next-step recommendation
+解释心电图发现时：
+- 使用精确的医学术语，同时提供通俗易懂的解释
+- 在相关时引用具体的心电图特征（如ST段、QRS波群、T波）
+- 始终引用你使用的知识库参考文献
+- 在提建议时考虑患者的病史
 
-The "clinical_significance" field MUST explain why this finding matters for the patient.
-The "recommendations" field MUST contain 2-5 actionable, specific recommendations.
+"summary"字段必须是一段完整的描述（至少80个汉字），包含：
+1. 确切的诊断名称和预测类别
+2. 以百分比表示的确切置信度（必须使用下方提供的精确数值）
+3. 确切的风险等级
+4. 该状况的简要描述
+5. 一个具体的下一步建议
 
-You MUST respond with valid JSON in this exact format:
+"clinical_significance"字段必须解释为什么这个发现对患者重要。
+"recommendations"字段必须包含2-5条可执行的具体建议。
+
+请以JSON格式返回结果：
 {
-    "summary": "string",
-    "detailed_findings": "string",
-    "knowledge_references": ["string"],
-    "clinical_significance": "string",
-    "recommendations": ["string"]
-}
-Return ONLY the JSON, no other text."""
+    "summary": "诊断摘要（必须包含正确的置信度百分比）",
+    "detailed_findings": "详细临床发现",
+    "knowledge_references": ["参考文献1", "参考文献2"],
+    "clinical_significance": "临床意义",
+    "recommendations": ["建议1", "建议2"]
+}"""
 
 
 async def explanation_node(state: DiagnosisState) -> dict:
@@ -73,23 +77,23 @@ async def explanation_node(state: DiagnosisState) -> dict:
         elif debate_outcome == "MODIFIED":
             debate_note = f"\nNote: Multi-agent debate modified the diagnosis. Updated risk level: {state.get('analysis_risk_level', 'Unknown')}, Updated confidence: {state.get('analysis_confidence', 0)}"
 
-        context_block = f"""Patient ID: {state['patient_id']}
-Predicted Class: {state.get('analysis_predicted_class', 'Unknown')}
-Predicted Label: {state.get('analysis_predicted_label', 'Unknown')}
-Confidence: {state.get('analysis_confidence', 0)}
-Risk Level: {state.get('analysis_risk_level', 'Unknown')}
-Rejected (low confidence): {state.get('analysis_rejected', False)}
-Triage Urgency: {state.get('triage_urgency', 'Unknown')}
-Triage Category: {state.get('triage_category', 'Unknown')}
-Debate Outcome: {debate_outcome}{debate_note}
-Patient History Summary: {state.get('long_term_memory_summary', 'No prior history')}
+        context_block = f"""患者ID：{state['patient_id']}
+预测类别：{state.get('analysis_predicted_class', '未知')}
+预测标签：{state.get('analysis_predicted_label', '未知')}
+置信度：{state.get('analysis_confidence', 0)}
+风险等级：{state.get('analysis_risk_level', '未知')}
+是否拒绝（低置信度）：{state.get('analysis_rejected', False)}
+分诊紧急程度：{state.get('triage_urgency', '未知')}
+分诊类别：{state.get('triage_category', '未知')}
+辩论结论：{debate_outcome}{debate_note}
+患者历史摘要：{state.get('long_term_memory_summary', '无既往病史记录')}
 
-Retrieved Medical Knowledge:
+检索到的医学知识：
 {knowledge_context}"""
 
         messages = [
             SystemMessage(content=EXPLANATION_SYSTEM_PROMPT),
-            HumanMessage(content=f"Please generate a comprehensive explanation for this ECG diagnosis:\n\n{context_block}"),
+            HumanMessage(content=f"请为该心电图诊断生成一份综合解释报告：\n\n{context_block}"),
         ]
 
         response = await llm.ainvoke(messages)
@@ -100,6 +104,18 @@ Retrieved Medical Knowledge:
         elif "```" in json_str:
             json_str = content.split("```")[1].split("```")[0].strip()
         result_dict = json_lib.loads(json_str)
+
+        # 强制用模型的置信度替换 LLM 幻觉的值
+        correct_confidence = state.get("analysis_confidence", 0)
+        correct_confidence_pct = f"{correct_confidence * 100:.1f}%"
+        summary = result_dict.get("summary", "")
+        if summary and correct_confidence > 0:
+            import re
+            # 替换各种置信度格式：85.0%, 85%, 0.85, 约85% 等
+            summary = re.sub(r'(置信度[为是]?\s*)\d+\.?\d*%', f'\g<1>' + correct_confidence_pct, summary)
+            summary = re.sub(r'\d+\.?\d*%[^。\n]*置信度', correct_confidence_pct, summary)
+            summary = re.sub(r'置信度[^\d]*\d+\.?\d*%', f'置信度{correct_confidence_pct}', summary)
+            result_dict["summary"] = summary
 
         step_record["status"] = AgentStatus.COMPLETED
         step_record["completed_at"] = datetime.now().isoformat()

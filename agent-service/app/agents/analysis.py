@@ -11,7 +11,7 @@ from app.agents.state import DiagnosisState
 from app.config import settings
 from app.llm.factory import create_llm
 from app.schemas import AgentStep, AgentStatus
-from app.tools.service_tools import ecg_inference, query_patient_history
+from app.tools.service_tools import ecg_inference, query_patient_history, query_patient_info
 
 logger = logging.getLogger(__name__)
 
@@ -21,12 +21,13 @@ async def query_knowledge_graph(
     ecg_findings: List[str],
     symptoms: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
-    """Query the medical knowledge graph for differential diagnosis based on ECG findings and symptoms.
-    This performs graph traversal in Neo4j to find related diseases, medications, and diagnostic tests.
+    """查询医学知识图谱，基于心电图发现和症状进行鉴别诊断。
+
+    在Neo4j中执行图遍历，查找相关疾病、用药方案和诊断检查。
 
     Args:
-        ecg_findings: List of ECG finding names (e.g. ["ST Elevation", "T Wave Inversion"])
-        symptoms: Optional list of symptom names (e.g. ["Chest Pain", "Dyspnea"])
+        ecg_findings: 心电图发现名称列表（如["ST段抬高", "T波倒置"]）
+        symptoms: 可选的症状名称列表（如["胸痛", "呼吸困难"]）
     """
     if not settings.GRAPH_RAG_ENABLED:
         return {"error": "Knowledge graph is not enabled"}
@@ -50,40 +51,45 @@ async def query_knowledge_graph(
         return {"error": str(e)}
 
 
-ANALYSIS_SYSTEM_PROMPT = """You are an ECG analysis agent using the ReAct (Reasoning + Acting) pattern.
+ANALYSIS_SYSTEM_PROMPT = """你是一名心电图分析智能体，采用ReAct（推理+行动）模式进行诊断。
 
-You have access to the following tools:
-1. `ecg_inference` - Call the deep learning model for ECG classification
-2. `query_patient_history` - Query the patient's historical diagnosis records
-3. `query_knowledge_graph` - Query the medical knowledge graph (Neo4j) for differential diagnosis based on ECG findings and symptoms. Use this AFTER getting inference results to validate and expand the diagnosis.
+你可以使用以下工具：
+1. `ecg_inference` - 调用深度学习模型对心电图进行分类
+2. `query_patient_history` - 查询患者的历史诊断记录
+3. `query_knowledge_graph` - 查询医学知识图谱（Neo4j），基于心电图发现和症状进行鉴别诊断
+4. `query_patient_info` - 查询患者的基本信息（年龄、性别、病史等）
 
-Your workflow:
-1. **Think**: First, reason about what information you need. Consider the triage context.
-2. **Act**: Call `ecg_inference` first to get the model prediction.
-3. **Observe**: Review the inference result - what ECG findings were detected?
-4. **Act**: Call `query_knowledge_graph` with the detected ECG findings to get differential diagnoses from the knowledge graph. This provides structured medical knowledge including related diseases, medications, and tests.
-5. **Think again**: Cross-reference the model prediction with knowledge graph results. Are there differential diagnoses to consider?
-6. **Act** (optional): Call `query_patient_history` if the patient has prior records to compare.
-7. **Conclude**: Provide your final clinical interpretation, incorporating both the model prediction AND knowledge graph insights.
+你的工作流程：
+1. **思考**：首先分析分诊信息，判断需要哪些数据支持诊断。
+2. **行动**：调用`query_patient_info`获取患者的个人信息（年龄、性别、病史等），这些信息对诊断很重要。
+3. **行动**：如果尚未有推理结果，调用`ecg_inference`获取模型预测；如果已有推理结果，直接使用。
+4. **观察**：查看推理结果——检测到了哪些心电图异常？
+5. **行动**：调用`query_knowledge_graph`，传入检测到的心电图发现，获取鉴别诊断。知识图谱提供相关疾病、用药方案和检查建议等结构化医学知识。
+6. **再次思考**：将模型预测与知识图谱结果交叉验证，是否有需要考虑的鉴别诊断？
+7. **行动**：调用`query_patient_history`获取患者的历史诊断记录，结合历史数据进行综合评估。
+8. **结论**：综合深度学习模型预测结果、知识图谱医学知识、患者历史数据和个人信息，给出最终的临床解读。
 
-Important rules:
-- ALWAYS call `ecg_inference` first
-- ALWAYS call `query_knowledge_graph` after getting inference results to validate against medical knowledge
-- The knowledge graph provides differential diagnosis, treatment paths, and related diseases - use this to enrich your interpretation
-- After gathering all information, provide your final interpretation as JSON
+重要规则：
+- 必须调用`query_patient_info`获取患者的个人信息（年龄、性别、病史等），这些信息对诊断很重要
+- 如果没有推理结果，必须先调用`ecg_inference`
+- 必须调用`query_knowledge_graph`验证诊断，知识图谱提供鉴别诊断、用药路径和相关疾病
+- 必须调用`query_patient_history`获取患者历史记录，结合历史数据进行综合评估
+- 最终诊断必须综合考虑：模型预测 + 知识图谱 + 患者历史 + 个人信息
 
-ECG class mapping: N=Normal, S=Supraventricular ectopic, V=Ventricular ectopic, F=Fusion, Q=Unknown
+心电图分类映射：N=正常，S=室上性早搏，V=室性早搏，F=融合搏动，Q=未知
 
-When you have all the information, respond with your final interpretation in this EXACT JSON format:
+收集所有信息后，以JSON格式返回最终诊断：
 ```json
 {
-    "predicted_class": "<from inference>",
-    "predicted_label": "<from inference>",
-    "confidence": <from inference>,
-    "rejected": <from inference>,
-    "risk_level": "<LOW|MEDIUM|HIGH based on your assessment>",
-    "clinical_interpretation": "<your detailed clinical interpretation incorporating knowledge graph insights>",
-    "differential_diagnoses": ["<list of differential diagnoses from knowledge graph>"],
+    "predicted_class": "<来自推理结果>",
+    "predicted_label": "<来自推理结果>",
+    "confidence": <来自推理结果>,
+    "rejected": <来自推理结果>,
+    "risk_level": "<基于综合评估的LOW/MEDIUM/HIGH>",
+    "clinical_interpretation": "<综合模型预测、知识图谱、患者历史和个人信息的详细临床解读>",
+    "differential_diagnoses": ["<来自知识图谱的鉴别诊断列表>"],
+    "patient_history_summary": "<来自患者历史记录的关键信息>",
+    "patient_info": "<来自患者个人信息的关键信息（年龄、性别、病史等）>",
     "knowledge_graph_used": true
 }
 ```"""
@@ -99,49 +105,47 @@ async def analysis_node(state: DiagnosisState) -> dict:
     }
 
     try:
-        # 如果已有推理结果（来自实时诊断），跳过二次推理
-        if state.get("analysis_predicted_class") and state.get("analysis_confidence", 0) > 0:
-            logger.info(f"[Analysis Agent] Using existing inference result: class={state['analysis_predicted_class']}, confidence={state['analysis_confidence']}")
-            step_record["status"] = AgentStatus.COMPLETED
-            step_record["completed_at"] = datetime.now().isoformat()
-            step_record["output_data"] = {
-                "predictedClass": state["analysis_predicted_class"],
-                "predictedLabel": state.get("analysis_predicted_label", ""),
-                "confidence": state["analysis_confidence"],
-                "riskLevel": state.get("analysis_risk_level", "LOW"),
-                "rejected": state.get("analysis_rejected", False),
-                "source": "existing_analysis",
-            }
-            return {
-                "current_step": AgentStep.EXPLANATION,
-                "analysis_predicted_class": state["analysis_predicted_class"],
-                "analysis_predicted_label": state.get("analysis_predicted_label", ""),
-                "analysis_confidence": state["analysis_confidence"],
-                "analysis_rejected": state.get("analysis_rejected", False),
-                "analysis_risk_level": state.get("analysis_risk_level", "LOW"),
-                "analysis_latency_ms": state.get("analysis_latency_ms", 0),
-                "analysis_model_version": state.get("analysis_model_version", "unknown"),
-                "messages": [],
-                "step_history": state.get("step_history", []) + [step_record],
-            }
+        # 判断是否已有推理结果（来自实时诊断）
+        has_existing_inference = state.get("analysis_predicted_class") and state.get("analysis_confidence", 0) > 0
+        if has_existing_inference:
+            logger.info(f"[Analysis Agent] Using existing inference result: class={state['analysis_predicted_class']}, confidence={state['analysis_confidence']}. Will still query patient history and knowledge graph.")
 
-        all_tools = [ecg_inference, query_patient_history, query_knowledge_graph]
-        tools_by_name = {t.name: t for t in all_tools}
+        # 如果已有推理结果，只跳过 ecg_inference，但仍需调用 query_patient_info、query_patient_history 和 query_knowledge_graph
+        if has_existing_inference:
+            tools_for_llm = [query_patient_info, query_patient_history, query_knowledge_graph]
+        else:
+            tools_for_llm = [ecg_inference, query_patient_info, query_patient_history, query_knowledge_graph]
+        tools_by_name = {t.name: t for t in tools_for_llm}
 
         llm = create_llm(temperature=0.1)
-        llm_with_tools = llm.bind_tools(all_tools)
+        llm_with_tools = llm.bind_tools(tools_for_llm)
 
-        triage_context = f"""Triage Assessment:
-- Urgency: {state.get('triage_urgency', 'Unknown')}
-- Category: {state.get('triage_category', 'Unknown')}
-- Reasoning: {state.get('triage_reasoning', 'N/A')}
-- Recommended Actions: {state.get('triage_recommended_actions', [])}
+        triage_context = f"""分诊评估结果：
+- 紧急程度：{state.get('triage_urgency', '未知')}
+- 分诊类别：{state.get('triage_category', '未知')}
+- 分诊推理：{state.get('triage_reasoning', '无')}
+- 建议措施：{state.get('triage_recommended_actions', [])}
 
-Patient ID: {state['patient_id']}
-Request ID: {state['request_id']}
-Sampling Rate: {state['sampling_rate']} Hz
-Signal Length: {len(state['signal'])} samples
-Patient History Summary: {state.get('long_term_memory_summary', 'No prior history')}"""
+患者ID：{state['patient_id']}
+请求ID：{state['request_id']}
+采样率：{state['sampling_rate']} Hz
+信号长度：{len(state['signal'])} 个采样点
+患者历史摘要：{state.get('long_term_memory_summary', '无既往病史记录')}"""
+
+        if has_existing_inference:
+            triage_context += f"""
+已有推理结果（来自TSTModel深度学习模型，无需再次调用ecg_inference）：
+- 预测类别：{state['analysis_predicted_class']}
+- 预测标签：{state.get('analysis_predicted_label', '')}
+- 置信度：{state['analysis_confidence']}
+- 风险等级：{state.get('analysis_risk_level', 'LOW')}
+- 是否拒绝：{state.get('analysis_rejected', False)}
+
+你已经有了深度学习模型的推理结果，请勿再次调用ecg_inference。
+你必须调用query_patient_info获取患者的个人信息（年龄、性别、病史等），这些信息对诊断很重要。
+你必须调用query_knowledge_graph验证诊断，获取鉴别诊断和医学知识。
+你必须调用query_patient_history获取患者的历史诊断记录，结合历史数据进行综合评估。
+请综合模型预测、知识图谱、患者历史和个人信息四方面信息，给出全面的临床解读。"""
 
         # Self-Reflection feedback: if retrying, include corrective feedback
         reflection_feedback = state.get("reflection_feedback", "")
@@ -158,10 +162,10 @@ Please address these issues in your new analysis."""
 
         messages = [
             SystemMessage(content=ANALYSIS_SYSTEM_PROMPT),
-            HumanMessage(content=f"Please analyze this ECG case using ReAct reasoning:\n\n{triage_context}"),
+            HumanMessage(content=f"请使用ReAct推理分析该心电图病例：\n\n{triage_context}"),
         ]
 
-        max_iterations = 6
+        max_iterations = 8
         tool_calls_log = []
         inference_result = None
         graph_result = None
@@ -235,21 +239,32 @@ Please address these issues in your new analysis."""
                 break
 
         if inference_result is None:
-            logger.warning("[Analysis Agent] No inference result obtained, falling back to direct call")
-            inference_result = await ecg_inference.ainvoke({
-                "request_id": state["request_id"],
-                "patient_id": state["patient_id"],
-                "sampling_rate": state["sampling_rate"],
-                "signal": state["signal"],
-            })
+            if has_existing_inference:
+                # 使用已有的推理结果
+                inference_result = {
+                    "predictedClass": state["analysis_predicted_class"],
+                    "predictedLabel": state.get("analysis_predicted_label", ""),
+                    "confidence": state["analysis_confidence"],
+                    "rejected": state.get("analysis_rejected", False),
+                    "riskLevel": state.get("analysis_risk_level", "LOW"),
+                    "latencyMs": state.get("analysis_latency_ms", 0),
+                    "modelVersion": state.get("analysis_model_version", "unknown"),
+                }
+                logger.info(f"[Analysis Agent] Using existing inference result for final output")
+            else:
+                logger.warning("[Analysis Agent] No inference result obtained, falling back to direct call")
+                inference_result = await ecg_inference.ainvoke({
+                    "request_id": state["request_id"],
+                    "patient_id": state["patient_id"],
+                    "sampling_rate": state["sampling_rate"],
+                    "signal": state["signal"],
+                })
 
         predicted_class = inference_result.get("predictedClass", "Unknown")
         confidence = inference_result.get("confidence", 0)
         risk_level = inference_result.get("riskLevel", "LOW")
 
-        if final_interpretation and "risk_level" in final_interpretation:
-            risk_level = final_interpretation["risk_level"]
-
+        # 置信度和风险等级以深度学习模型为准，不被 LLM 覆盖
         if confidence < 0.5:
             risk_level = "HIGH"
         elif confidence < 0.75:

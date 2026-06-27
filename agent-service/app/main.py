@@ -671,22 +671,28 @@ async def create_simple_diagnosis(request: SimpleDiagnosisRequest):
 
 AI 模型分析结果：
 - 诊断: {base_diagnosis}
-- 置信度: {base_confidence}
-- 风险等级: {base_risk}   ← 患者的真实风险等级，回答时必须使用此等级
+- 置信度: {base_confidence}（这是一个0到1之间的精确数值）
+- 风险等级: {base_risk}
+
+⚠️ 置信度强制规则：
+- 置信度必须使用 {base_confidence}，不得编造、四舍五入或修改
+- 如果置信度是 0.977，在解释文本中必须写"置信度 97.7%"，不能写"75%"、"80%"或其他任何数字
+- JSON 中的 "confidence" 字段必须填 {base_confidence}
 
 输出 JSON：
 {{{{
     "diagnosis": "诊断结论（中文）",
     "confidence": {base_confidence},
     "risk_level": "{base_risk}",
-    "explanation": "通俗语言解释",
+    "explanation": "通俗语言解释，必须包含正确的置信度百分比",
     "suggestions": ["具体建议1", "具体建议2"]
 }}}}
 
 强制要求：
 1. 风险等级必须是 {base_risk}，不得更改
 2. 诊断以 AI 模型结果为准
-3. 返回 ONLY JSON"""
+3. 置信度必须使用 {base_confidence}，不得编造
+4. 返回 ONLY JSON"""
 
     patient_info_str = f"""
 患者ID: {request.patient_id}
@@ -735,11 +741,21 @@ AI 模型分析结果：
 
         result = json.loads(json_str)
 
+        # 强制用模型的置信度替换 LLM 幻觉的值
+        explanation = result.get("explanation", "")
+        if explanation and base_confidence > 0:
+            import re
+            correct_pct = f"{base_confidence * 100:.1f}%"
+            explanation = re.sub(r'(置信度[为是]?\s*)\d+\.?\d*%', f'\g<1>' + correct_pct, explanation)
+            explanation = re.sub(r'\d+\.?\d*%[^。\n]*置信度', correct_pct, explanation)
+            explanation = re.sub(r'置信度[^\d]*\d+\.?\d*%', f'置信度{correct_pct}', explanation)
+            result["explanation"] = explanation
+
         try:
             await memory_manager.add_diagnosis(request.patient_id, {
                 "session_id": session_id,
                 "diagnosis": result.get("diagnosis", base_diagnosis),
-                "confidence": float(result.get("confidence", base_confidence)),
+                "confidence": base_confidence,
                 "risk_level": result.get("risk_level", base_risk),
                 "suggestions": result.get("suggestions", []),
                 "explanation": result.get("explanation", ""),
@@ -767,7 +783,7 @@ AI 模型分析结果：
                 "signal": transposed,
                 "metadata": {
                     "diagnosis": result.get("diagnosis", base_diagnosis),
-                    "confidence": str(float(result.get("confidence", base_confidence))),
+                    "confidence": str(base_confidence),
                     "riskLevel": result.get("risk_level", base_risk),
                     "explanation": result.get("explanation", ""),
                     "suggestions": json.dumps(result.get("suggestions", []), ensure_ascii=False),
@@ -791,7 +807,7 @@ AI 模型分析结果：
         return SimpleDiagnosisResponse(
             session_id=session_id,
             diagnosis=result.get("diagnosis", base_diagnosis),
-            confidence=float(result.get("confidence", base_confidence)),
+            confidence=base_confidence,
             risk_level=result.get("risk_level", base_risk),
             explanation=result.get("explanation", ""),
             suggestions=result.get("suggestions", []),

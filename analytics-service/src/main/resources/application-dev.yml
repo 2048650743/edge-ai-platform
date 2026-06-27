@@ -8,8 +8,8 @@ spring:
       config:
         server-addr: 127.0.0.1:8848
   datasource:
-    url: jdbc:postgresql://localhost:6543/fhgnet_analytics?characterEncoding=utf8&useUnicode=true
+    url: jdbc:postgresql://localhost:5433/fhgnet_analytics?characterEncoding=utf8&useUnicode=true
   data:
     redis:
       host: localhost
-      port: 6380
+      port: 16379

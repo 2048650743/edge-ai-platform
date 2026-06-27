@@ -11,43 +11,39 @@ from app.schemas import AgentStep, AgentStatus, FollowupPlan
 
 logger = logging.getLogger(__name__)
 
-FOLLOWUP_SYSTEM_PROMPT = """You are a medical follow-up planning agent. Your job is to create an appropriate follow-up plan based on the diagnosis results and patient context.
+FOLLOWUP_SYSTEM_PROMPT = """你是一名医疗随访规划智能体，负责根据诊断结果和患者上下文创建合适的随访计划。
 
-Based on the diagnosis, you must determine:
-1. **Follow-up type**: What kind of follow-up is needed
-   - RECHECK: Patient should come back for another ECG
-   - MONITORING: Continuous or periodic monitoring needed
-   - CONSULTATION: Patient should see a cardiologist
-   - LIFESTYLE: Lifestyle modifications recommended
-   - EMERGENCY: Immediate medical attention needed
-   - NONE: No follow-up needed ONLY for Normal (N) results with high confidence
+根据诊断结果，你需要确定：
+1. **随访类型**：需要什么样的随访
+   - RECHECK：患者应复查心电图
+   - MONITORING：需要持续或定期监测
+   - CONSULTATION：患者应看心内科医生
+   - LIFESTYLE：建议生活方式调整
+   - EMERGENCY：需要立即就医
 
-2. **Scheduled date**: When the follow-up should happen (ISO format)
-3. **Instructions**: Specific instructions for the patient
-4. **Alert conditions**: Conditions that should trigger immediate medical attention
+⚠️ 严格规则（必须遵循）：
+- 绝对不允许返回 "NONE"、"N/A" 或空值作为随访类型
+- 必须从 RECHECK/MONITORING/CONSULTATION/LIFESTYLE/EMERGENCY 中选择一个
+- 正常（N）结果且高置信度：LIFESTYLE
+- 室上性（S）结果：RECHECK
+- 室性（V）结果：EMERGENCY 或 CONSULTATION
+- 房颤/房扑（F）：MONITORING 或 CONSULTATION
+- 其他异常（Q）：CONSULTATION
+- 低置信度：RECHECK
+- 中风险：RECHECK 或 MONITORING
+- 高风险：EMERGENCY
 
-STRICT follow-up rules (you MUST follow these, do not return NONE for abnormal rhythms):
-- Normal (N) results with high confidence: LIFESTYLE follow-up in 6-12 months (use NONE only if explicitly justified)
-- Supraventricular (S) results: RECHECK or MONITORING in 1-3 months
-- Atrial Fibrillation / Atrial Flutter / Supraventricular Tachycardia: RECHECK or MONITORING in 1-4 weeks
-- Ventricular (V) results: CONSULTATION or EMERGENCY, urgent timeline (within 24-72 hours)
-- Ventricular Fibrillation / Ventricular Tachycardia: EMERGENCY, immediate attention
-- Low confidence/rejected: RECHECK within 1-2 weeks
-- HIGH risk: EMERGENCY or CONSULTATION, within days
-- MEDIUM risk: RECHECK or MONITORING within 2-4 weeks
-- Myocardial Infarction / Ischemia: EMERGENCY or CONSULTATION within hours to days
-- Bradycardia / Heart Block / Bundle Branch Block: CONSULTATION or MONITORING based on severity
+2. **计划日期**：随访应何时进行（ISO格式）
+3. **具体指导**：给患者的具体指导
+4. **预警条件**：应立即就医的预警条件
 
-CRITICAL: If the predicted class is NOT Normal (N) or the risk level is MEDIUM/HIGH, you MUST NOT return followup_type "NONE". Choose the most appropriate type from RECHECK/MONITORING/CONSULTATION/EMERGENCY.
-
-You MUST respond with valid JSON in this exact format:
+请以JSON格式返回结果：
 {
-    "followup_type": "RECHECK|MONITORING|CONSULTATION|LIFESTYLE|EMERGENCY|NONE",
-    "scheduled_date": "ISO date string or null",
-    "instructions": ["string"],
-    "alert_conditions": ["string"]
-}
-Return ONLY the JSON, no other text."""
+    "followup_type": "RECHECK|MONITORING|CONSULTATION|LIFESTYLE|EMERGENCY",
+    "scheduled_date": "ISO日期字符串或null",
+    "instructions": ["指导1", "指导2"],
+    "alert_conditions": ["预警条件1", "预警条件2"]
+}"""
 
 
 async def followup_node(state: DiagnosisState) -> dict:
@@ -62,21 +58,21 @@ async def followup_node(state: DiagnosisState) -> dict:
     try:
         llm = create_llm(temperature=0.1)
 
-        context_block = f"""Patient ID: {state['patient_id']}
-Predicted Class: {state.get('analysis_predicted_class', 'Unknown')}
-Predicted Label: {state.get('analysis_predicted_label', 'Unknown')}
-Confidence: {state.get('analysis_confidence', 0)}
-Risk Level: {state.get('analysis_risk_level', 'Unknown')}
-Rejected: {state.get('analysis_rejected', False)}
-Review Approved: {state.get('review_approved', False)}
-Review Comment: {state.get('review_reviewer_comment', 'N/A')}
-Explanation Summary: {state.get('explanation_summary', 'N/A')}
-Recommendations: {state.get('explanation_recommendations', [])}
-Patient History: {state.get('long_term_memory_summary', 'No prior history')}"""
+        context_block = f"""患者ID：{state['patient_id']}
+预测类别：{state.get('analysis_predicted_class', '未知')}
+预测标签：{state.get('analysis_predicted_label', '未知')}
+置信度：{state.get('analysis_confidence', 0)}
+风险等级：{state.get('analysis_risk_level', '未知')}
+是否拒绝：{state.get('analysis_rejected', False)}
+审核是否通过：{state.get('review_approved', False)}
+审核意见：{state.get('review_reviewer_comment', '无')}
+诊断解释摘要：{state.get('explanation_summary', '无')}
+建议列表：{state.get('explanation_recommendations', [])}
+患者历史：{state.get('long_term_memory_summary', '无既往病史记录')}"""
 
         messages = [
             SystemMessage(content=FOLLOWUP_SYSTEM_PROMPT),
-            HumanMessage(content=f"Please create a follow-up plan for this patient:\n\n{context_block}"),
+            HumanMessage(content=f"请为该患者创建随访计划：\n\n{context_block}"),
         ]
 
         response = await llm.ainvoke(messages)
@@ -91,20 +87,37 @@ Patient History: {state.get('long_term_memory_summary', 'No prior history')}"""
         # Enforce follow-up for abnormal rhythms / non-low risk
         predicted_class = state.get("analysis_predicted_class", "")
         risk_level = state.get("analysis_risk_level", "")
-        followup_type = result_dict.get("followup_type", "NONE")
-        if followup_type in ("NONE", "N/A", "none", "n/a", "") and (predicted_class != "N" or risk_level in ("MEDIUM", "HIGH")):
+        followup_type = (result_dict.get("followup_type") or "").strip().upper()
+
+        # 直接用规则决定随访类型，不信任 LLM 的判断
+        valid_types = ("RECHECK", "MONITORING", "CONSULTATION", "LIFESTYLE", "EMERGENCY")
+        if followup_type not in valid_types:
+            # 按规则强制分配
             if risk_level == "HIGH" or predicted_class == "V":
                 followup_type = "EMERGENCY"
             elif predicted_class == "S":
                 followup_type = "RECHECK"
-            else:
+            elif predicted_class == "Q":
+                followup_type = "CONSULTATION"
+            elif predicted_class == "F":
                 followup_type = "MONITORING"
+            elif risk_level == "MEDIUM":
+                followup_type = "RECHECK"
+            elif predicted_class and predicted_class != "N":
+                followup_type = "MONITORING"
+            else:
+                followup_type = "LIFESTYLE"
             result_dict["followup_type"] = followup_type
-            logger.warning(f"[Follow-up Agent] Overriding NONE to {followup_type} for class={predicted_class}, risk={risk_level}")
+            logger.warning(f"[Follow-up Agent] Overriding to {followup_type} for class={predicted_class}, risk={risk_level}")
 
         step_record["status"] = AgentStatus.COMPLETED
         step_record["completed_at"] = datetime.now().isoformat()
         step_record["output_data"] = result_dict
+
+        # 最终保险：确保 followup_type 永远不是 NONE 或 N/A
+        if not followup_type or followup_type in ("NONE", "N/A", "NA"):
+            followup_type = "RECHECK"
+            logger.warning(f"[Follow-up Agent] Final fallback: followup_type forced to RECHECK")
 
         logger.info(f"[Follow-up Agent] Follow-up plan: type={followup_type}")
 

@@ -111,10 +111,10 @@ public class HealthFragment extends Fragment {
             swipeRefresh.setOnRefreshListener(this::loadData);
 
             // 卡片点击事件
-            view.findViewById(R.id.cardEcgData).setOnClickListener(v -> switchToCollectionTab());
+            view.findViewById(R.id.cardEcgData).setOnClickListener(v ->
+                    com.fhgnet.patientapp.ui.reports.ReportsActivity.start(requireContext()));
             view.findViewById(R.id.cardAdvice).setOnClickListener(v -> switchToCareTab());
             view.findViewById(R.id.cardFollowup).setOnClickListener(v -> switchToCareTab());
-            view.findViewById(R.id.cardAgent).setOnClickListener(v -> switchToCollectionTab());
             view.findViewById(R.id.cardTrend).setOnClickListener(v ->
                     com.fhgnet.patientapp.ui.trend.HealthTrendActivity.start(requireContext()));
 

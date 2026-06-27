@@ -11,34 +11,17 @@ from app.schemas import AgentStep, AgentStatus, ReviewDecision
 
 logger = logging.getLogger(__name__)
 
-REVIEW_SYSTEM_PROMPT = """You are a medical review agent responsible for determining whether a diagnosis requires human doctor review.
+REVIEW_SYSTEM_PROMPT = """你是一名医疗审核智能体，负责为AI诊断结果生成摘要，供医生审核确认。
 
-Your job is to:
-1. Evaluate the AI diagnosis result and explanation
-2. Decide if the case needs human review (Human-in-the-Loop)
-3. If human review is not needed, auto-approve the diagnosis
-4. If human review is needed, flag the case and explain why
+你的职责是：
+1. 评估AI诊断结果和解释
+2. 生成简洁的诊断摘要，帮助医生快速了解AI的诊断结论
+3. 标注需要医生重点关注的部分
 
-Cases that REQUIRE human review:
-- The AI model rejected the prediction (low confidence)
-- The predicted class is V (Ventricular) - potentially life-threatening
-- The risk level is HIGH
-- The confidence is below the review threshold
-- There are conflicting indicators in the patient history
-
-Cases that can be AUTO-APPROVED:
-- Normal (N) predictions with high confidence
-- Low risk cases with consistent patient history
-- Routine screening results
-
-You MUST respond with valid JSON in this exact format:
+请以JSON格式返回结果：
 {
-    "approved": true/false,
-    "requires_human": true/false,
-    "reviewer_comment": "string or null",
-    "override_risk_level": "LOW|MEDIUM|HIGH or null"
-}
-Return ONLY the JSON, no other text."""
+    "reviewer_comment": "诊断摘要，供医生审核参考"
+}"""
 
 
 async def review_node(state: DiagnosisState) -> dict:
@@ -53,20 +36,16 @@ async def review_node(state: DiagnosisState) -> dict:
     try:
         llm = create_llm(temperature=0.0)
 
-        context_block = f"""Predicted Class: {state.get('analysis_predicted_class', 'Unknown')}
-Predicted Label: {state.get('analysis_predicted_label', 'Unknown')}
-Confidence: {state.get('analysis_confidence', 0)}
-Risk Level: {state.get('analysis_risk_level', 'Unknown')}
-Rejected: {state.get('analysis_rejected', False)}
-Triage Urgency: {state.get('triage_urgency', 'Unknown')}
-Explanation Summary: {state.get('explanation_summary', 'N/A')}
-Clinical Significance: {state.get('explanation_clinical_significance', 'N/A')}
-Confidence Threshold for Review: {settings.CONFIDENCE_THRESHOLD_FOR_REVIEW}
-Human-in-the-Loop Enabled: {settings.HUMAN_IN_THE_LOOP_ENABLED}"""
+        context_block = f"""预测类别：{state.get('analysis_predicted_class', '未知')}
+预测标签：{state.get('analysis_predicted_label', '未知')}
+置信度：{state.get('analysis_confidence', 0)}
+风险等级：{state.get('analysis_risk_level', '未知')}
+诊断解释摘要：{state.get('explanation_summary', '无')}
+临床意义：{state.get('explanation_clinical_significance', '无')}"""
 
         messages = [
             SystemMessage(content=REVIEW_SYSTEM_PROMPT),
-            HumanMessage(content=f"Please review this diagnosis and determine if human review is needed:\n\n{context_block}"),
+            HumanMessage(content=f"请为该诊断结果生成审核摘要：\n\n{context_block}"),
         ]
 
         response = await llm.ainvoke(messages)
@@ -78,36 +57,18 @@ Human-in-the-Loop Enabled: {settings.HUMAN_IN_THE_LOOP_ENABLED}"""
             json_str = content.split("```")[1].split("```")[0].strip()
         result_dict = json_lib.loads(json_str)
 
-        requires_human = result_dict.get("requires_human", False)
-        approved = result_dict.get("approved", False)
-
-        if requires_human and settings.HUMAN_IN_THE_LOOP_ENABLED:
-            new_status = AgentStatus.WAITING_HUMAN
-            next_step = AgentStep.REVIEW
-            logger.info(f"[Review Agent] Case {state['request_id']} requires human review")
-        else:
-            new_status = AgentStatus.RUNNING
-            next_step = AgentStep.FOLLOWUP
-            if requires_human and not settings.HUMAN_IN_THE_LOOP_ENABLED:
-                logger.warning(f"[Review Agent] Case {state['request_id']} requires human review but HITL is disabled, auto-approving as fallback")
-            approved = True
-            logger.info(f"[Review Agent] Case {state['request_id']} auto-approved")
-
-        override_risk = result_dict.get("override_risk_level")
-        if override_risk:
-            override_risk = override_risk.upper()
+        # 生成审核摘要后，等待医生审核
+        logger.info(f"[Review Agent] Case {state['request_id']} review summary generated, waiting for doctor")
 
         step_record["status"] = AgentStatus.COMPLETED
         step_record["completed_at"] = datetime.now().isoformat()
         step_record["output_data"] = result_dict
 
         return {
-            "current_step": next_step,
-            "status": new_status,
-            "review_approved": approved,
-            "review_reviewer_comment": result_dict.get("reviewer_comment", ""),
-            "review_override_risk_level": override_risk,
-            "review_requires_human": requires_human,
+            "current_step": AgentStep.REVIEW,
+            "status": AgentStatus.WAITING_HUMAN,
+            "review_approved": False,
+            "review_reviewer_comment": result_dict.get("reviewer_comment", "AI诊断完成，等待医生审核"),
             "messages": [HumanMessage(content=str(result_dict))],
             "step_history": state.get("step_history", []) + [step_record],
         }
@@ -117,12 +78,10 @@ Human-in-the-Loop Enabled: {settings.HUMAN_IN_THE_LOOP_ENABLED}"""
         step_record["status"] = AgentStatus.FAILED
         step_record["completed_at"] = datetime.now().isoformat()
         step_record["error"] = str(e)
-        # Fail-open: auto-approve on review error
         return {
             "status": AgentStatus.RUNNING,
             "current_step": AgentStep.FOLLOWUP,
             "review_approved": True,
-            "review_requires_human": False,
-            "review_reviewer_comment": f"Auto-approved (review failed: {e})",
+            "review_reviewer_comment": f"审核摘要生成失败: {e}",
             "step_history": state.get("step_history", []) + [step_record],
         }

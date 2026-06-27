@@ -46,8 +46,6 @@ public class EcgCheckActivity extends BaseActivity {
     private final List<JsonObject> chatHistory = new ArrayList<>();
     private boolean diagnosisDone = false;
 
-    private static final String[] ECG_FILES = {"800.dat"};
-
     public static void start(Context context) {
         Intent intent = new Intent(context, EcgCheckActivity.class);
         context.startActivity(intent);

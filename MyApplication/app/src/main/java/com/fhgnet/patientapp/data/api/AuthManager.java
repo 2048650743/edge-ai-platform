@@ -18,7 +18,7 @@ public class AuthManager {
     private static final String KEY_USER = "user_info";
     private static final String KEY_BASE_URL = "base_url";
 
-    public static final String DEFAULT_BASE_URL = "http://10.8.249.109:8080";
+    public static final String DEFAULT_BASE_URL = "http://10.8.164.17:8080";
 
     private final SharedPreferences prefs;
     private final Gson gson;

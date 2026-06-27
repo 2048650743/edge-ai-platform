@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">患者端 - 医疗监测平台</string>
+    <string name="app_name">AI健康</string>
 
     <!-- Tabs -->
     <string name="tab_health">健康</string>
@@ -101,7 +101,7 @@
     <string name="tip">提示</string>
 
     <!-- Care tab -->
-    <string name="care_title">健康管理</string>
+    <string name="care_title">管理</string>
     <string name="care_advice_tab">医生建议</string>
     <string name="care_followup_tab">随访计划</string>
     <string name="care_no_advices">暂无医生建议</string>
@@ -245,15 +245,15 @@
 
     <!-- About -->
     <string name="about_title">关于我们</string>
-    <string name="about_app_name">Edge AI 健康</string>
+    <string name="about_app_name">AI健康</string>
     <string name="about_version">Version 1.0.0</string>
-    <string name="about_desc">Edge AI 健康是一款智能心电监测与健康管理应用，通过前沿的边缘计算与人工智能技术，为您提供专业的心脏健康监测、医生在线指导、个性化随访计划等服务。</string>
+    <string name="about_desc">AI健康是一款智能心电监测与健康管理应用，通过前沿的边缘计算与人工智能技术，为您提供专业的心脏健康监测、医生在线指导、个性化随访计划等服务。</string>
     <string name="about_contact">联系我们</string>
-    <string name="about_email">support@edge-ai-health.com</string>
-    <string name="about_website">www.edge-ai-health.com</string>
+    <string name="about_email">support@ai-health.com</string>
+    <string name="about_website">www.ai-health.com</string>
     <string name="about_privacy">隐私政策</string>
     <string name="about_terms">用户协议</string>
-    <string name="about_copyright">© 2026 Edge AI Health. All rights reserved.</string>
+    <string name="about_copyright">© 2026 AI Health. All rights reserved.</string>
 
     <!-- Common -->
     <string name="ok">确定</string>

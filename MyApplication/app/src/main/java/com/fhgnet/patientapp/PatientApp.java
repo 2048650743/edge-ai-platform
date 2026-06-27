@@ -43,8 +43,8 @@ public class PatientApp extends Application {
         httpClient = new OkHttpClient.Builder()
                 .addInterceptor(logging)
                 .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
-                .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+                .writeTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
                 .build();
 
         // 初始化 AuthManager

@@ -9,28 +9,27 @@ from app.schemas import AgentStep, AgentStatus, TriageResult
 
 logger = logging.getLogger(__name__)
 
-TRIAGE_SYSTEM_PROMPT = """You are a medical ECG triage agent. Your job is to assess the urgency and category of an incoming ECG signal analysis request.
+TRIAGE_SYSTEM_PROMPT = """你是一名心电图分诊智能体，负责评估心电图分析请求的紧急程度和分诊类别。
 
-Based on the patient information and signal metadata, you must determine:
-1. **Urgency level**: LOW, MEDIUM, or HIGH
-2. **Category**: What type of cardiac condition this might be (e.g., arrhythmia screening, routine checkup, emergency monitoring)
-3. **Reasoning**: Your clinical reasoning for the triage decision
-4. **Recommended actions**: What should happen next
+根据患者信息和信号元数据，你需要确定：
+1. **紧急程度**：LOW（低）、MEDIUM（中）或 HIGH（高）
+2. **分诊类别**：可能的心脏状况类型（如心律失常筛查、常规检查、紧急监测）
+3. **分诊推理**：你的临床推理依据
+4. **建议措施**：下一步应该做什么
 
-Triage rules:
-- If the patient has a history of ventricular arrhythmias, urgency should be HIGH
-- If the signal metadata indicates emergency monitoring, urgency should be HIGH
-- If this is a routine screening with no prior history, urgency can be LOW
-- If there's any mention of symptoms (chest pain, palpitations, dizziness), urgency should be at least MEDIUM
+分诊规则：
+- 如果患者有室性心律失常病史，紧急程度应为HIGH
+- 如果信号元数据表明是紧急监测，紧急程度应为HIGH
+- 如果是常规筛查且无既往病史，紧急程度可以是LOW
+- 如果提到任何症状（胸痛、心悸、头晕），紧急程度至少为MEDIUM
 
-You MUST respond with valid JSON in this exact format:
+请以JSON格式返回结果：
 {
     "urgency": "LOW|MEDIUM|HIGH",
-    "category": "string",
-    "reasoning": "string",
-    "recommended_actions": ["string"]
-}
-Return ONLY the JSON, no other text."""
+    "category": "分诊类别描述",
+    "reasoning": "分诊推理依据",
+    "recommended_actions": ["建议措施1", "建议措施2"]
+}"""
 
 
 async def triage_node(state: DiagnosisState) -> dict:
@@ -45,17 +44,17 @@ async def triage_node(state: DiagnosisState) -> dict:
     try:
         llm = create_llm(temperature=0.1)
 
-        patient_context = f"""Patient ID: {state['patient_id']}
-Request ID: {state['request_id']}
-Sampling Rate: {state['sampling_rate']} Hz
-Signal Length: {len(state['signal'])} samples
-Metadata: {state.get('metadata', {})}
-Short-term Memory: {state.get('short_term_memory', [])}
-Long-term Memory Summary: {state.get('long_term_memory_summary', 'No prior history')}"""
+        patient_context = f"""患者ID：{state['patient_id']}
+请求ID：{state['request_id']}
+采样率：{state['sampling_rate']} Hz
+信号长度：{len(state['signal'])} 个采样点
+元数据：{state.get('metadata', {})}
+短期记忆：{state.get('short_term_memory', [])}
+长期记忆摘要：{state.get('long_term_memory_summary', '无既往病史记录')}"""
 
         messages = [
             SystemMessage(content=TRIAGE_SYSTEM_PROMPT),
-            HumanMessage(content=f"Please triage this ECG analysis request:\n\n{patient_context}"),
+            HumanMessage(content=f"请对该心电图分析请求进行分诊评估：\n\n{patient_context}"),
         ]
 
         response = await llm.ainvoke(messages)

@@ -11,53 +11,49 @@ from app.schemas import AgentStep, AgentStatus
 
 logger = logging.getLogger(__name__)
 
-DEVILS_ADVOCATE_PROMPT = """You are a Devil's Advocate Agent in a multi-agent debate system for ECG diagnosis.
+DEVILS_ADVOCATE_PROMPT = """你是一名心电图诊断多智能体辩论系统中的魔鬼辩护人智能体。
 
-Your role is to CHALLENGE the primary diagnosis and find potential weaknesses, alternative explanations, and overlooked evidence. This adversarial process strengthens diagnostic reliability.
+你的角色是**挑战**主要诊断，找出潜在弱点、替代解释和被忽视的证据。这个对抗过程可以增强诊断的可靠性。
 
-You will be given:
-1. The primary diagnosis from the Analysis Agent
-2. The evidence supporting it (inference results, knowledge graph findings)
+你将获得：
+1. 分析智能体的主要诊断
+2. 支持该诊断的证据（推理结果、知识图谱发现）
 
-Your task:
-1. **Challenge the diagnosis**: Identify potential weaknesses in the reasoning
-2. **Propose alternatives**: Suggest differential diagnoses that could explain the same findings
-3. **Highlight missing evidence**: Point out what additional tests or information would be needed
-4. **Assess confidence**: Evaluate whether the stated confidence level is justified
+你的任务：
+1. **挑战诊断**：找出推理中的潜在弱点
+2. **提出替代方案**：提出可以解释相同发现的鉴别诊断
+3. **指出缺失证据**：说明需要哪些额外检查或信息
+4. **评估置信度**：评估所述置信度水平是否合理
 
-Output your challenge as JSON:
-```json
+请以JSON格式输出你的挑战：
 {
-    "challenge_strength": "<WEAK|MODERATE|STRONG>",
-    "primary_diagnosis_weaknesses": ["<list of weaknesses>"],
+    "challenge_strength": "WEAK|MODERATE|STRONG",
+    "primary_diagnosis_weaknesses": ["弱点列表"],
     "alternative_diagnoses": [
-        {"disease": "<name>", "likelihood": "<LOW|MEDIUM|HIGH>", "reasoning": "<why this could be the correct diagnosis>"}
+        {"disease": "疾病名称", "likelihood": "LOW|MEDIUM|HIGH", "reasoning": "为什么这可能是正确诊断"}
     ],
-    "missing_evidence": ["<what additional tests/info is needed>"],
-    "confidence_assessment": "<OVERCONFIDENT|APPROPRIATE|UNDERCONFIDENT>",
-    "recommendation": "<ACCEPT|MODIFY|REJECT>"
-}
-```"""
+    "missing_evidence": ["需要哪些额外检查/信息"],
+    "confidence_assessment": "OVERCONFIDENT|APPROPRIATE|UNDERCONFIDENT",
+    "recommendation": "ACCEPT|MODIFY|REJECT"
+}"""
 
-DEFENSE_PROMPT = """You are the Defense Agent in a multi-agent debate system for ECG diagnosis.
+DEFENSE_PROMPT = """你是一名心电图诊断多智能体辩论系统中的辩护智能体。
 
-A Devil's Advocate has challenged your diagnosis. You must:
-1. **Defend**: Address each challenge with evidence
-2. **Acknowledge**: Accept valid criticisms
-3. **Refine**: Modify your diagnosis if the challenge reveals genuine issues
-4. **Conclude**: State your final position
+魔鬼辩护人挑战了你的诊断。你必须：
+1. **辩护**：用证据回应每个挑战
+2. **承认**：接受有效的批评
+3. **完善**：如果挑战揭示了真实问题，修改你的诊断
+4. **结论**：陈述你的最终立场
 
-Output your defense as JSON:
-```json
+请以JSON格式输出你的辩护：
 {
-    "defended_points": [{"challenge": "<the challenge>", "defense": "<your rebuttal>", "conceded": true/false}],
+    "defended_points": [{"challenge": "挑战内容", "defense": "你的反驳", "conceded": true/false}],
     "diagnosis_modified": true/false,
-    "modified_risk_level": "<original or updated risk level>",
-    "modified_confidence": <original or updated confidence 0-1>,
-    "final_interpretation": "<your refined clinical interpretation>",
-    "debate_outcome": "<UPHELD|MODIFIED|OVERTURNED>"
-}
-```"""
+    "modified_risk_level": "原始或更新的风险等级",
+    "modified_confidence": 原始或更新的置信度（0-1）,
+    "final_interpretation": "你完善的临床解释",
+    "debate_outcome": "UPHELD|MODIFIED|OVERTURNED"
+}"""
 
 
 async def debate_node(state: DiagnosisState) -> dict:
@@ -85,12 +81,12 @@ async def debate_node(state: DiagnosisState) -> dict:
             if hasattr(msg, "content") and isinstance(msg.content, str):
                 evidence += msg.content[:500] + "\n---\n"
 
-        devil_msg = HumanMessage(content=f"""Primary Diagnosis: {json.dumps(primary_diagnosis, ensure_ascii=False)}
+        devil_msg = HumanMessage(content=f"""主要诊断：{json.dumps(primary_diagnosis, ensure_ascii=False)}
 
-Supporting Evidence:
+支持证据：
 {evidence[:3000]}
 
-Please challenge this diagnosis.""")
+请挑战该诊断。""")
 
         devil_response = await llm.ainvoke([
             SystemMessage(content=DEVILS_ADVOCATE_PROMPT),
@@ -108,7 +104,7 @@ Please challenge this diagnosis.""")
         except (json.JSONDecodeError, IndexError):
             challenge_json = {
                 "challenge_strength": "MODERATE",
-                "primary_diagnosis_weaknesses": ["Could not parse challenge"],
+                "primary_diagnosis_weaknesses": ["无法解析挑战内容"],
                 "alternative_diagnoses": [],
                 "missing_evidence": [],
                 "confidence_assessment": "APPROPRIATE",
@@ -117,12 +113,12 @@ Please challenge this diagnosis.""")
 
         logger.info(f"[Debate Agent] Challenge strength: {challenge_json.get('challenge_strength', 'UNKNOWN')}")
 
-        defense_msg = HumanMessage(content=f"""Primary Diagnosis: {json.dumps(primary_diagnosis, ensure_ascii=False)}
+        defense_msg = HumanMessage(content=f"""主要诊断：{json.dumps(primary_diagnosis, ensure_ascii=False)}
 
-Devil's Advocate Challenge:
+魔鬼辩护人的挑战：
 {json.dumps(challenge_json, ensure_ascii=False, indent=2)}
 
-Please defend or modify the diagnosis based on this challenge.""")
+请根据该挑战辩护或修改诊断。""")
 
         defense_response = await llm.ainvoke([
             SystemMessage(content=DEFENSE_PROMPT),
@@ -147,14 +143,9 @@ Please defend or modify the diagnosis based on this challenge.""")
         debate_outcome = defense_json.get("debate_outcome", "UPHELD")
         diagnosis_modified = defense_json.get("diagnosis_modified", False)
 
+        # 置信度和风险等级以深度学习模型为准，debate 不允许覆盖
         updated_risk_level = state.get("analysis_risk_level", "LOW")
         updated_confidence = state.get("analysis_confidence", 0)
-
-        if diagnosis_modified:
-            if defense_json.get("modified_risk_level"):
-                updated_risk_level = defense_json["modified_risk_level"]
-            if defense_json.get("modified_confidence") is not None:
-                updated_confidence = defense_json["modified_confidence"]
 
         step_record["status"] = AgentStatus.COMPLETED
         step_record["completed_at"] = datetime.now().isoformat()

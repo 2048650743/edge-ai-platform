@@ -24,7 +24,7 @@ class Settings:
     RAG_TOP_K: int = 5
     RERANK_TOP_K: int = 3
 
-    REDIS_URL: str = "redis://localhost:6380/0"
+    REDIS_URL: str = "redis://localhost:16379/0"
     MEMORY_SHORT_TERM_WINDOW: int = 10
     MEMORY_LONG_TERM_TTL: int = 86400
 
@@ -46,7 +46,7 @@ class Settings:
     NACOS_NAMESPACE: str = ""
     SERVICE_NAME: str = "agent-service"
     SERVICE_IP: str = "127.0.0.1"
-    SERVICE_PORT: int = 8004
+    SERVICE_PORT: int = 8001
 
     HUMAN_IN_THE_LOOP_ENABLED: bool = True
     CONFIDENCE_THRESHOLD_FOR_REVIEW: float = 0.85

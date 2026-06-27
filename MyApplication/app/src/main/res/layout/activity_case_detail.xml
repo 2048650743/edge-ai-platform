@@ -15,14 +15,9 @@
         android:elevation="0dp"
         app:titleTextColor="@color/text_primary" />
 
-    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-        android:id="@+id/refresh"
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent">
-
-        <FrameLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent">
 
             <!-- Loading -->
             <LinearLayout
@@ -205,6 +200,5 @@
                     </LinearLayout>
                 </LinearLayout>
             </ScrollView>
-        </FrameLayout>
-    </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+    </FrameLayout>
 </LinearLayout>

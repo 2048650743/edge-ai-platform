@@ -15,11 +15,11 @@ spring:
       config:
         server-addr: 127.0.0.1:8848
   datasource:
-    url: jdbc:postgresql://localhost:6543/fhgnet_case?characterEncoding=UTF-8&stringtype=unspecified
+    url: jdbc:postgresql://localhost:5433/fhgnet_case?characterEncoding=UTF-8&stringtype=unspecified
   data:
     redis:
       host: localhost
-      port: 6380
+      port: 16379
     mongodb:
       uri: mongodb://fhg:fhg123@localhost:27017/fhgnet?authSource=admin
   rabbitmq:

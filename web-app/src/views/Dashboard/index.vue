@@ -32,6 +32,7 @@ import {
   optimizePatchLength,
   preprocessSignal
 } from '../../utils/ecgVisualizer'
+import type { ParseWindowOptions } from '../../utils/mitbihRecordParser'
 
 echarts.use([GridComponent, TooltipComponent, DataZoomComponent, LineChart, CanvasRenderer])
 
@@ -587,6 +588,13 @@ const aiAdvice = computed(() => {
 // Agent 诊断：实时分析完成后自动触发
 const originalAnalysisRequestId = ref<string>('')
 
+// 包装 analyze 方法，在开始新分析时重置状态
+async function startNewAnalysis() {
+  agentAutoRun.value = false
+  draftSubmitted.value = false
+  await ecgStore.analyze()
+}
+
 async function autoRunAgentDiagnosis() {
   if (!analyzeResult.value?.requestId || agentRunning.value) return
   if (!signalData.value.length) return
@@ -1112,7 +1120,7 @@ async function loadConfidenceExplain() {
               <div v-show="showAnalyzeSection" class="p-4 pt-0">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                   <p class="text-sm font-semibold text-white">执行推理</p>
-                  <button :disabled="analyzeLoading || signalData.length < 64 || signalSource !== 'UPLOAD' || !patientId.trim()" class="glass-btn-primary text-sm disabled:opacity-60" @click="ecgStore.analyze">
+                  <button :disabled="analyzeLoading || signalData.length < 64 || signalSource !== 'UPLOAD' || !patientId.trim()" class="glass-btn-primary text-sm disabled:opacity-60" @click="startNewAnalysis">
                     <span class="inline-flex items-center gap-2">
                       <Cpu class="h-4 w-4" />
                       {{ analyzeLoading ? '分析中...' : '执行 AI 推理' }}
@@ -1194,7 +1202,7 @@ async function loadConfidenceExplain() {
 
         <!-- 历史诊断 -->
         <div v-if="activeSection === 'comparison'" class="space-y-5">
-          <DiagnosisComparison :current="analyzeResult" :previous="previousDiagnosis" :loading="loadingComparison" />
+          <DiagnosisComparison :current="analyzeResult as any" :previous="previousDiagnosis" :loading="loadingComparison" />
         </div>
 
         <!-- Agent 智能诊断 -->
@@ -1423,7 +1431,7 @@ async function loadConfidenceExplain() {
             :confidence="analyzeResult?.confidence || 0"
             :windows="explainData?.windows || []"
             :sampling-rate="samplingRate"
-            :risk-level="analyzeResult?.riskLevel"
+            :risk-level="(analyzeResult?.riskLevel as 'HIGH' | 'MEDIUM' | 'LOW' | undefined)"
             :loading="loadingExplain"
           />
         </div>

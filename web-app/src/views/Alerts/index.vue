@@ -8,6 +8,7 @@ import { getDiagnosisLabel } from '../../utils/diagnosis'
 type AlertItem = {
   requestId: string
   patientId: string
+  patientName?: string
   predictedLabel: string
   predictedClass: string
   finalLabel?: string

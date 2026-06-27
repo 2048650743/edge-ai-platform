@@ -24,6 +24,8 @@ import com.fhgnet.patientapp.data.model.FollowupPlan;
 import com.fhgnet.patientapp.util.DateUtils;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -135,6 +137,18 @@ public class CareFragment extends Fragment {
                         api.getFollowupsByPatient(patientId, 0, 100);
                 advices = adviceRes.getData() != null ? adviceRes.getData() : new ArrayList<>();
                 followups = followupRes.getData() != null ? followupRes.getData() : new ArrayList<>();
+
+                // 按创建时间倒序排列，最新的显示在最上面
+                Collections.sort(advices, (a, b) -> {
+                    String dateA = a.getCreatedAt() != null ? a.getCreatedAt() : "";
+                    String dateB = b.getCreatedAt() != null ? b.getCreatedAt() : "";
+                    return dateB.compareTo(dateA);
+                });
+                Collections.sort(followups, (a, b) -> {
+                    String dateA = a.getScheduledDate() != null ? a.getScheduledDate() : "";
+                    String dateB = b.getScheduledDate() != null ? b.getScheduledDate() : "";
+                    return dateB.compareTo(dateA);
+                });
                 requireActivity().runOnUiThread(this::updateUI);
             } catch (Exception e) {
                 requireActivity().runOnUiThread(() -> {
