@@ -15,6 +15,7 @@ import com.fhg.business.mapper.EcgFollowupMapper;
 import com.fhg.business.security.TenantContext;
 import com.fhg.business.service.CareWorkflowService;
 import com.fhg.business.service.CaseResultService;
+import com.fhg.business.service.PatientService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,17 +40,20 @@ public class CareWorkflowServiceImpl implements CareWorkflowService {
     private final EcgAdviceMapper adviceMapper;
     private final EcgFeedbackMapper feedbackMapper;
     private final EcgFollowupMapper followupMapper;
+    private final PatientService patientService;
 
     public CareWorkflowServiceImpl(
             CaseResultService caseResultService,
             EcgAdviceMapper adviceMapper,
             EcgFeedbackMapper feedbackMapper,
-            EcgFollowupMapper followupMapper
+            EcgFollowupMapper followupMapper,
+            PatientService patientService
     ) {
         this.caseResultService = caseResultService;
         this.adviceMapper = adviceMapper;
         this.feedbackMapper = feedbackMapper;
         this.followupMapper = followupMapper;
+        this.patientService = patientService;
     }
 
     @Override
@@ -432,6 +436,7 @@ public class CareWorkflowServiceImpl implements CareWorkflowService {
                 .filter(item -> normalizedRiskLevel == null || normalizedRiskLevel.equals(normalize(item.riskLevel)))
                 .peek(item -> item.status = (item.pendingAdviceCount > 0 || item.pendingFollowupCount > 0) ? "PENDING" : "COMPLETED")
                 .filter(item -> normalizedStatus == null || normalizedStatus.equals(normalize(item.status)))
+                .peek(item -> item.patientName = patientService.getPatientName(item.patientId))
                 .sorted(Comparator.comparingInt((PatientWorkItem item) -> riskScore(item.riskLevel)).reversed()
                         .thenComparing((PatientWorkItem item) -> item.pendingAdviceCount + item.pendingFollowupCount, Comparator.reverseOrder())
                         .thenComparing((PatientWorkItem item) -> item.latestResultAt, Comparator.nullsLast(Comparator.reverseOrder())))
@@ -593,6 +598,7 @@ public class CareWorkflowServiceImpl implements CareWorkflowService {
     private Map<String, Object> toWorkItemMap(PatientWorkItem item) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("patientId", item.patientId);
+        row.put("patientName", item.patientName);
         row.put("deviceId", item.deviceId);
         row.put("latestCaseId", item.latestCaseId);
         row.put("riskLevel", item.riskLevel == null ? "UNKNOWN" : item.riskLevel);
@@ -784,6 +790,7 @@ public class CareWorkflowServiceImpl implements CareWorkflowService {
 
     private static final class PatientWorkItem {
         private String patientId;
+        private String patientName;
         private String deviceId;
         private String latestCaseId;
         private String riskLevel;

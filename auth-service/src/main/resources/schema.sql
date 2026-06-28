@@ -159,10 +159,8 @@ ON CONFLICT (role_id, permission_id) DO NOTHING;
 
 INSERT INTO sys_user (username, password, real_name, role, tenant_id, avatar_url, patient_id, gender, age, phone, medical_history)
 VALUES
-('admin', '$2a$10$JXltOA1Hu7cOcqJaKEFlr.nwnO5CwUjZ.8SV9YMT0yAJH.SmCMrNi', '系统管理员', 'ADMIN', 'GLOBAL', 'https://api.dicebear.com/7.x/avataaars/svg?seed=admin', NULL, NULL, NULL, NULL, NULL),
-('doctor', '$2a$10$JXltOA1Hu7cOcqJaKEFlr.nwnO5CwUjZ.8SV9YMT0yAJH.SmCMrNi', '张医生', 'DOCTOR', 'HOSPITAL-001', 'https://api.dicebear.com/7.x/avataaars/svg?seed=doctor', NULL, '男', 35, '13800000001', NULL),
-('patient', '$2a$10$JXltOA1Hu7cOcqJaKEFlr.nwnO5CwUjZ.8SV9YMT0yAJH.SmCMrNi', '测试患者', 'PATIENT', 'HOSPITAL-001', 'https://api.dicebear.com/7.x/avataaars/svg?seed=patient', 'P-HOSP-20240101000001', '男', 58, '13800000002', '高血压病史5年'),
-('patient2', '$2a$10$JXltOA1Hu7cOcqJaKEFlr.nwnO5CwUjZ.8SV9YMT0yAJH.SmCMrNi', '李明', 'PATIENT', 'HOSPITAL-001', 'https://api.dicebear.com/7.x/avataaars/svg?seed=patient2', 'P-HOSP-20240101000002', '女', 42, '13800000003', '心律不齐')
+('admin', '$2a$10$VzgGihCHMlKYcEDCGrjOBOk6rHSH8kcTUjXkmEpQ52Sp8gksuc1cG', '系统管理员', 'ADMIN', 'GLOBAL', 'https://api.dicebear.com/7.x/avataaars/svg?seed=admin', NULL, NULL, NULL, NULL, NULL),
+('doctor', '$2a$10$VzgGihCHMlKYcEDCGrjOBOk6rHSH8kcTUjXkmEpQ52Sp8gksuc1cG', '张医生', 'DOCTOR', 'HOSPITAL-001', 'https://api.dicebear.com/7.x/avataaars/svg?seed=doctor', NULL, '男', 35, '13800000001', NULL)
 ON CONFLICT (username) DO UPDATE SET
     password = EXCLUDED.password,
     tenant_id = EXCLUDED.tenant_id,
@@ -179,8 +177,6 @@ FROM sys_user u
 JOIN sys_role r ON
     (u.username = 'admin' AND r.role_key = 'ADMIN')
     OR (u.username = 'doctor' AND r.role_key = 'DOCTOR')
-    OR (u.username = 'patient' AND r.role_key = 'PATIENT')
-    OR (u.username = 'patient2' AND r.role_key = 'PATIENT')
 ON CONFLICT (user_id, role_id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS sys_api_permission (

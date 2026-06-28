@@ -206,7 +206,7 @@ onMounted(() => {
               <component :is="expandedPatientId === item.patientId ? ChevronUp : ChevronDown" class="h-4 w-4 text-slate-400" />
             </div>
             <div class="flex-1 min-w-0 grid grid-cols-2 sm:grid-cols-5 gap-2 items-center">
-              <div class="font-medium text-white">{{ item.patientId }}</div>
+              <div class="font-medium text-white">{{ item.patientName || '未知患者' }}（{{ item.patientId }}）</div>
               <div :class="getRiskClass(item.riskLevel)">{{ riskLabels[item.riskLevel] || item.riskLevel }}</div>
               <div>
                 <span v-if="item.pendingAdviceCount > 0" class="inline-flex items-center gap-1 rounded-md bg-amber-400/15 px-2 py-0.5 text-xs text-amber-300">
