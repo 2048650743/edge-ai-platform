@@ -19,6 +19,7 @@ import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,6 +33,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @RestController
 @RequestMapping("/api/cases")
@@ -67,7 +70,14 @@ public class AnalyzeController {
         logger.info("Sync analyze triggered: requestId={}", request.requestId());
         String currentUser = extractCurrentUser(httpRequest);
         AnalyzeRequest enrichedRequest = enrichRequest(request, currentUser);
-        AnalyzeResponse response = caseResultService.analyzeSync(enrichedRequest).get();
+        AnalyzeResponse response;
+        try {
+            // 显式超时：略大于推理 Feign readTimeout(30s)，避免线程池异常时请求线程无限阻塞
+            response = caseResultService.analyzeSync(enrichedRequest).get(35, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            logger.error("Sync analyze timed out: requestId={}", request.requestId());
+            return ResponseEntity.status(org.springframework.http.HttpStatus.GATEWAY_TIMEOUT).body(null);
+        }
         return ResponseEntity.ok(response);
     }
 
@@ -184,6 +194,7 @@ public class AnalyzeController {
      * 更新医生纠正后的诊断结果
      */
     @PutMapping("/{requestId}/final-diagnosis")
+    @PreAuthorize("hasAnyRole('DOCTOR','ADMIN')")
     public ResponseEntity<?> updateFinalDiagnosis(
             @PathVariable String requestId,
             @RequestBody Map<String, String> body) {

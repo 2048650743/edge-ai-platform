@@ -173,6 +173,14 @@ public class CaseResultServiceImpl implements CaseResultService {
 
     @Override
     public CompletableFuture<AnalyzeResponse> analyzeSync(AnalyzeRequest request) {
+        return doAnalyzeSync(request, true);
+    }
+
+    /**
+     * @param chargeQuota HTTP 同步路径传 true（进入分析链路时扣配额）；
+     *                    MQ 异步回放路径传 false（submitAsync 受理时已扣，避免重复扣费）
+     */
+    private CompletableFuture<AnalyzeResponse> doAnalyzeSync(AnalyzeRequest request, boolean chargeQuota) {
         validateAnalyzeRequest(request);
         logger.info("Sync analyze request received: requestId={}, patientId={}", request.requestId(), request.patientId());
         String tenantId = resolveTenantId();
@@ -192,7 +200,9 @@ public class CaseResultServiceImpl implements CaseResultService {
             ? enriched.leadNames()
             : enriched.getLeadNamesOrDefault();
         caseSignalService.saveSignal(enriched.requestId(), tenantId, enriched.samplingRate(), leadNamesForSave, enriched.signal());
-        tenantQuotaService.consumeQuota(tenantId, 1);
+        if (chargeQuota) {
+            tenantQuotaService.consumeQuota(tenantId, 1);
+        }
         String signalHash = signalHash(request);
         return CompletableFuture.supplyAsync(() -> {
                     TenantContext.setTenantId(tenantId);
@@ -221,7 +231,9 @@ public class CaseResultServiceImpl implements CaseResultService {
 
         boolean lockAcquired = false;
         try {
-            lockAcquired = distributedLock.tryLock(lockSeconds, lockSeconds + 2, java.util.concurrent.TimeUnit.SECONDS);
+            // watchdog 续期模式：租期默认 30s 且持有期间自动续期，推理长耗时（Feign readTimeout 30s 兜底）
+            // 不会出现"锁过期 + 第二线程重复调推理"的防击穿窗口；finally 中 isHeldByCurrentThread 判定后解锁
+            lockAcquired = distributedLock.tryLock(lockSeconds, java.util.concurrent.TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             logger.warn("Redisson lock acquisition interrupted for signalHash: {}", signalHash);
@@ -316,9 +328,9 @@ public class CaseResultServiceImpl implements CaseResultService {
     }
 
     private void writeNullCache(String cacheKey) {
-        long nullCacheTtl = Math.max(1800L, redisNullTtlSeconds);
-        redisTemplate.opsForValue().set(cacheKey, NULL_CACHE_MARKER, Duration.ofSeconds(nullCacheTtl));
-        logger.debug("Null cache written: cacheKey={}, ttl={}s", cacheKey, nullCacheTtl);
+        // 直接使用配置的空值缓存 TTL（防穿透），配置与代码行为一致
+        redisTemplate.opsForValue().set(cacheKey, NULL_CACHE_MARKER, Duration.ofSeconds(redisNullTtlSeconds));
+        logger.debug("Null cache written: cacheKey={}, ttl={}s", cacheKey, redisNullTtlSeconds);
     }
 
     private <T> T executeWithOptimisticLockRetry(java.util.function.Supplier<T> operation, int maxRetries, String operationName) {
@@ -364,7 +376,8 @@ public class CaseResultServiceImpl implements CaseResultService {
             TenantContext.setTenantId(tenantId);
         }
         try {
-            analyzeSync(request).join();
+            // MQ 回放路径：submitAsync 受理时已扣配额，此处不再扣费
+            doAnalyzeSync(request, false).join();
         } finally {
             TenantContext.clear();
         }
@@ -603,7 +616,13 @@ public class CaseResultServiceImpl implements CaseResultService {
                     if (fresh != null) {
                         entity.setVersion(fresh.getVersion());
                     }
-                    return caseResultMapper.updateById(entity);
+                    int rows = caseResultMapper.updateById(entity);
+                    // MyBatis-Plus 乐观锁拦截器在影响行数为 0 时不抛异常，必须显式翻译为重试信号
+                    if (rows <= 0) {
+                        throw new org.springframework.dao.OptimisticLockingFailureException(
+                                "0 rows updated (version conflict): requestId=" + request.requestId());
+                    }
+                    return rows;
                 }, 3, "upsertSuccessRecord:" + request.requestId());
             }
         } catch (DuplicateKeyException e) {
@@ -662,6 +681,11 @@ public class CaseResultServiceImpl implements CaseResultService {
         int safeLimit = clampLimit(limit, 12, 200);
         LambdaQueryWrapper<EcgCaseResultEntity> queryWrapper = new LambdaQueryWrapper<>();
         queryWrapper.eq(EcgCaseResultEntity::getPatientId, patientId);
+        // 租户过滤：普通租户可见自己 + GLOBAL 共享数据，与其他读路径保持一致
+        String trendTenantId = resolveTenantId();
+        if (!isGlobalTenant(trendTenantId)) {
+            queryWrapper.in(EcgCaseResultEntity::getTenantId, trendTenantId, "GLOBAL");
+        }
         queryWrapper.eq(EcgCaseResultEntity::getStatus, "DONE");
         queryWrapper.orderByDesc(EcgCaseResultEntity::getCreatedAt);
         queryWrapper.last("LIMIT " + safeLimit);
@@ -882,17 +906,42 @@ public class CaseResultServiceImpl implements CaseResultService {
     public CaseResultResponse updateFinalDiagnosis(String requestId, String finalClass, String finalLabel, String finalRiskLevel, String doctorComment) {
         LambdaQueryWrapper<EcgCaseResultEntity> queryWrapper = new LambdaQueryWrapper<>();
         queryWrapper.eq(EcgCaseResultEntity::getRequestId, requestId);
+        // 医生终审必须限定在自身租户范围内（GLOBAL 管理员除外），防止跨租户篡改诊断
+        String tenantId = resolveTenantId();
+        if (!isGlobalTenant(tenantId)) {
+            queryWrapper.eq(EcgCaseResultEntity::getTenantId, tenantId);
+        }
         EcgCaseResultEntity entity = caseResultMapper.selectOne(queryWrapper);
         if (entity == null) {
             throw new RuntimeException("Case not found: " + requestId);
         }
-        if (finalClass != null) entity.setFinalClass(finalClass);
-        if (finalLabel != null) entity.setFinalLabel(finalLabel);
-        if (finalRiskLevel != null) entity.setFinalRiskLevel(finalRiskLevel);
-        if (doctorComment != null) entity.setDoctorComment(doctorComment);
-        entity.setUpdatedAt(java.time.OffsetDateTime.now());
-        caseResultMapper.updateById(entity);
-        logger.info("Updated final diagnosis for requestId: {}, finalClass={}, finalLabel={}", requestId, finalClass, finalLabel);
-        return mapToResponse(entity);
+        // 影响行数 CAS 重试：冲突（0 行）时重读最新 version 基线再试，防止并发复核静默丢更新。
+        // 重读 fresh 而非复用旧 entity：冲突说明别处已更新过这条记录，以库内最新行为基线只叠加本次医生输入，
+        // 是"合并"而不是"覆盖"
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            EcgCaseResultEntity fresh = caseResultMapper.selectById(entity.getId());
+            if (fresh == null) {
+                throw new RuntimeException("Case not found: " + requestId);
+            }
+            if (finalClass != null) fresh.setFinalClass(finalClass);
+            if (finalLabel != null) fresh.setFinalLabel(finalLabel);
+            if (finalRiskLevel != null) fresh.setFinalRiskLevel(finalRiskLevel);
+            if (doctorComment != null) fresh.setDoctorComment(doctorComment);
+            fresh.setUpdatedAt(java.time.OffsetDateTime.now());
+            int rows = caseResultMapper.updateById(fresh);
+            if (rows > 0) {
+                logger.info("Updated final diagnosis for requestId: {}, finalClass={}, finalLabel={}, attempt={}",
+                        requestId, finalClass, finalLabel, attempt);
+                return mapToResponse(fresh);
+            }
+            logger.warn("Optimistic lock conflict on updateFinalDiagnosis (attempt {}/3): requestId={}", attempt, requestId);
+            try {
+                Thread.sleep(50L * attempt);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException("Interrupted during optimistic lock retry", ie);
+            }
+        }
+        throw new RuntimeException("Concurrent update conflict after 3 retries: requestId=" + requestId);
     }
 }
