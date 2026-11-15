@@ -290,10 +290,10 @@ cd web-app && npm run test
 - [x] 多智能体会诊流程（LangGraph）
 - [x] pgvector 替换 ChromaDB（向量库容器化）
 - [x] 配置外置（.env 统一管理）
-- [ ] 全服务 healthcheck + 启动顺序治理
+- [x] 全服务 healthcheck + 启动顺序治理（17 服务中 15 个带探针，依赖改为 healthy 就绪）
 - [ ] 关键链路集成测试与 CI（GitHub Actions）
 - [ ] 前端组件拆分（Dashboard 1300 行 → 组合式函数）
-- [ ] 密钥轮换与安全扫描（gitleaks）
+- [ ] 安全加固：匿名接口收敛（review/report/analytics）、统一 JWT 密钥策略
 
 ---
 

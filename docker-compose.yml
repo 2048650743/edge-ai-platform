@@ -164,7 +164,7 @@ services:
       NACOS_CONFIG_ENABLED: "true"
       DB_URL: jdbc:postgresql://postgres:5432/fhgnet_case
       DB_USER: fhg
-      DB_PASSWORD: fhg123
+      DB_PASSWORD: ${DB_PASSWORD:-fhg123}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       RABBITMQ_HOST: rabbitmq
@@ -178,6 +178,12 @@ services:
       OTEL_SAMPLING_PROBABILITY: "1.0"
     ports:
       - "18081:8081"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8081'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
     depends_on:
       nacos:
         condition: service_healthy
@@ -190,7 +196,7 @@ services:
       mongodb:
         condition: service_healthy
       ai-inference-service:
-        condition: service_started
+        condition: service_healthy
 
   auth-service:
     build:
@@ -208,7 +214,7 @@ services:
       NACOS_CONFIG_ENABLED: "true"
       DB_URL: jdbc:postgresql://postgres:5432/fhgnet_auth
       DB_USER: fhg
-      DB_PASSWORD: fhg123
+      DB_PASSWORD: ${DB_PASSWORD:-fhg123}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       OTEL_SERVICE_NAME: auth-service
@@ -216,6 +222,12 @@ services:
       OTEL_TRACES_EXPORTER: otlp
     ports:
       - "18082:8082"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8082'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
     depends_on:
       nacos:
         condition: service_healthy
@@ -238,7 +250,7 @@ services:
       NACOS_CONFIG_ENABLED: "true"
       DB_URL: jdbc:postgresql://postgres:5432/fhgnet_review
       DB_USER: fhg
-      DB_PASSWORD: fhg123
+      DB_PASSWORD: ${DB_PASSWORD:-fhg123}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       OTEL_SERVICE_NAME: review-service
@@ -246,6 +258,12 @@ services:
       OTEL_TRACES_EXPORTER: otlp
     ports:
       - "18083:8083"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8083'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
     depends_on:
       nacos:
         condition: service_healthy
@@ -268,7 +286,7 @@ services:
       NACOS_CONFIG_ENABLED: "true"
       DB_URL: jdbc:postgresql://postgres:5432/fhgnet_analytics
       DB_USER: fhg
-      DB_PASSWORD: fhg123
+      DB_PASSWORD: ${DB_PASSWORD:-fhg123}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       OTEL_SERVICE_NAME: analytics-service
@@ -276,6 +294,12 @@ services:
       OTEL_TRACES_EXPORTER: otlp
     ports:
       - "18084:8084"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8084'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
     depends_on:
       nacos:
         condition: service_healthy
@@ -298,7 +322,7 @@ services:
       NACOS_CONFIG_ENABLED: "true"
       DB_URL: jdbc:postgresql://postgres:5432/fhgnet_report
       DB_USER: fhg
-      DB_PASSWORD: fhg123
+      DB_PASSWORD: ${DB_PASSWORD:-fhg123}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REPORT_DIR: /app/reports
@@ -307,6 +331,12 @@ services:
       OTEL_TRACES_EXPORTER: otlp
     ports:
       - "18085:8085"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8085'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
     depends_on:
       nacos:
         condition: service_healthy
@@ -333,42 +363,36 @@ services:
       OTEL_TRACES_EXPORTER: otlp
     ports:
       - "18080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
     depends_on:
       nacos:
         condition: service_healthy
       case-service:
-        condition: service_started
+        condition: service_healthy
       auth-service:
-        condition: service_started
+        condition: service_healthy
       review-service:
-        condition: service_started
+        condition: service_healthy
       analytics-service:
-        condition: service_started
+        condition: service_healthy
       report-service:
-        condition: service_started
+        condition: service_healthy
 
   agent-service:
     build:
       context: .
       dockerfile: agent-service/Dockerfile
-    deploy:
-      replicas: 2
-      resources:
-        limits:
-          cpus: "1.0"
-          memory: 2G
-        reservations:
-          cpus: "0.5"
-          memory: 512M
-      restart_policy:
-        condition: on-failure
-        delay: 5s
-        max_attempts: 3
+    restart: unless-stopped
     environment:
       LLM_PROVIDER: ${LLM_PROVIDER:-openai}
-      LLM_MODEL: ${LLM_MODEL:-gpt-4o}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
       LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com/v1}
       LLM_TEMPERATURE: "0.1"
       LLM_MAX_TOKENS: "4096"
       AI_INFERENCE_URL: http://ai-inference-service:8000
@@ -411,6 +435,12 @@ services:
       OTEL_SAMPLING_RATE: "1.0"
     ports:
       - "18001-18002:8001"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3).status == 200 else 1)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
     depends_on:
       nacos:
         condition: service_healthy
@@ -423,11 +453,11 @@ services:
       neo4j:
         condition: service_healthy
       ai-inference-service:
-        condition: service_started
+        condition: service_healthy
       case-service:
-        condition: service_started
+        condition: service_healthy
       review-service:
-        condition: service_started
+        condition: service_healthy
 
   web-app:
     build:
@@ -435,9 +465,15 @@ services:
     container_name: fhg-web
     ports:
       - "5173:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
     depends_on:
       api-gateway:
-        condition: service_started
+        condition: service_healthy
 
 volumes:
   pg_data:
