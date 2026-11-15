@@ -1,17 +1,5 @@
 import request from '../utils/request'
 
-// #region debug-point instrumentation
-const DEBUG_SERVER_URL = 'http://127.0.0.1:7777/event'
-const DEBUG_SESSION_ID = 'agent-fetch-failed'
-function debugLog(hypothesisId: string, location: string, msg: string, data?: any) {
-  fetch(DEBUG_SERVER_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId: DEBUG_SESSION_ID, runId: 'pre', hypothesisId, location, msg: `[DEBUG] ${msg}`, data, ts: Date.now() }),
-  }).catch(() => {})
-}
-// #endregion
-
 export interface DiagnosisRequest {
   requestId: string
   patientId: string
@@ -184,7 +172,6 @@ export async function streamDiagnosis(
   const controller = new AbortController()
   const token = localStorage.getItem('token')
   const bodyString = JSON.stringify(requestData)
-  debugLog('A', 'agent.ts:streamDiagnosis', '即将发起 Agent 流式诊断请求', { url: '/api/agent/diagnosis/stream', bodyBytes: bodyString.length, hasToken: !!token })
 
   try {
     const response = await fetch('/api/agent/diagnosis/stream', {
@@ -196,7 +183,6 @@ export async function streamDiagnosis(
       body: bodyString,
       signal: controller.signal,
     })
-    debugLog('B', 'agent.ts:streamDiagnosis', '收到 HTTP 响应', { status: response.status, statusText: response.statusText, ok: response.ok })
 
     if (!response.ok) {
       let detail = response.statusText
@@ -256,13 +242,11 @@ export async function streamDiagnosis(
 
     processChunk().catch((err) => {
       if (err.name !== 'AbortError') {
-        debugLog('C', 'agent.ts:streamDiagnosis:processChunk', '流处理异常', { name: err.name, message: err.message })
         onError?.(normalizeFetchError(err))
       }
     })
   } catch (err: any) {
     if (err.name !== 'AbortError') {
-      debugLog('C', 'agent.ts:streamDiagnosis', '请求异常', { name: err.name, message: err.message })
       onError?.(normalizeFetchError(err))
     }
   }

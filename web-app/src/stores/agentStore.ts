@@ -14,17 +14,6 @@ import {
   type SimilarCase,
 } from '../api/agent'
 
-// #region debug-point instrumentation
-const DEBUG_SERVER_URL = 'http://127.0.0.1:7777/event'
-const DEBUG_SESSION_ID = 'agent-fetch-failed'
-function debugLog(hypothesisId: string, location: string, msg: string, data?: any) {
-  fetch(DEBUG_SERVER_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId: DEBUG_SESSION_ID, runId: 'pre', hypothesisId, location, msg: `[DEBUG] ${msg}`, data, ts: Date.now() }),
-  }).catch(() => {})
-}
-// #endregion
 import { message } from '../utils/message'
 
 export type AgentStep = 'triage' | 'analysis' | 'reflection' | 'debate' | 'explanation' | 'review' | 'followup' | 'completed' | 'error'
@@ -116,7 +105,6 @@ export const useAgentStore = defineStore('agent', () => {
     if (event.step === 'triage' && event.data) {
       triageResult.value = event.data
     } else if (event.step === 'analysis' && event.data) {
-      debugLog('D', 'agentStore:addStepEvent:analysis', '收到 analysis SSE 事件', { data: event.data })
       analysisResult.value = event.data
     } else if (event.step === 'reflection' && event.data) {
       reflectionResult.value = event.data
@@ -127,7 +115,6 @@ export const useAgentStore = defineStore('agent', () => {
     } else if (event.step === 'review' && event.data) {
       reviewDecision.value = event.data
     } else if (event.step === 'followup' && event.data) {
-      debugLog('D', 'agentStore:addStepEvent:followup', '收到 followup SSE 事件', { data: event.data })
       followupPlan.value = event.data
     }
 
