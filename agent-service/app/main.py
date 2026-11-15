@@ -56,6 +56,7 @@ nacos_client = NacosClient(
 _llm_connected = False
 _rag_ready = False
 _memory_ready = False
+_worker_task: Optional[asyncio.Task] = None
 
 
 @asynccontextmanager
@@ -100,6 +101,10 @@ async def lifespan(app: FastAPI):
     try:
         await setup_queues()
         logger.info("RabbitMQ queues initialized")
+        # 启动异步诊断消费者（此前只 import 未调用，任务会永远停在 QUEUED）
+        global _worker_task
+        _worker_task = asyncio.create_task(start_workers())
+        logger.info("Diagnosis workers started")
     except Exception as e:
         logger.warning(f"RabbitMQ initialization failed: {e}")
 
@@ -123,6 +128,8 @@ async def lifespan(app: FastAPI):
 
     try:
         await stop_workers()
+        if _worker_task is not None:
+            _worker_task.cancel()
     except Exception:
         pass
 

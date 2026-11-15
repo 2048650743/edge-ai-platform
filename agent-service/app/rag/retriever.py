@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from typing import List
 
@@ -34,7 +35,10 @@ class MedicalRetriever:
 
             documents = [doc for doc, _ in raw_results]
 
-            reranked = rerank_documents(query, documents, top_k=self.rerank_top_k)
+            # CrossEncoder 推理是同步 CPU 计算，必须放到线程池，避免阻塞事件循环
+            reranked = await asyncio.to_thread(
+                rerank_documents, query, documents, self.rerank_top_k
+            )
 
             context_parts = []
             for i, doc in enumerate(reranked, 1):
@@ -62,7 +66,9 @@ class MedicalRetriever:
         try:
             raw_results = await similarity_search_with_score(query, k=self.top_k)
             documents = [doc for doc, _ in raw_results]
-            return rerank_documents(query, documents, top_k=self.rerank_top_k)
+            return await asyncio.to_thread(
+                rerank_documents, query, documents, self.rerank_top_k
+            )
         except Exception as e:
             logger.error(f"RAG document retrieval failed: {e}")
             return []

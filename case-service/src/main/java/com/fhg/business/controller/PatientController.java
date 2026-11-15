@@ -7,6 +7,7 @@ import com.fhg.business.service.PatientService;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -46,6 +47,7 @@ public class PatientController {
      * 更新患者信息
      */
     @PutMapping("/{patientId}")
+    @PreAuthorize("hasAnyRole('DOCTOR','ADMIN')")
     public ResponseEntity<PatientInfoDTO> updatePatient(@PathVariable String patientId, @Valid @RequestBody PatientInfoDTO dto) {
         log.info("Update patient: {}", patientId);
         PatientInfoDTO patient = patientService.updatePatient(patientId, dto);
@@ -66,6 +68,7 @@ public class PatientController {
      * 创建诊断记录
      */
     @PostMapping("/{patientId}/diagnosis")
+    @PreAuthorize("hasAnyRole('DOCTOR','ADMIN')")
     public ResponseEntity<DiagnosisRecordDTO> createDiagnosisRecord(
             @PathVariable String patientId,
             @Valid @RequestBody DiagnosisRecordDTO dto) {
@@ -90,6 +93,7 @@ public class PatientController {
      * 更新医生备注
      */
     @PutMapping("/{patientId}/diagnosis/{requestId}/comment")
+    @PreAuthorize("hasAnyRole('DOCTOR','ADMIN')")
     public ResponseEntity<DiagnosisRecordDTO> updateDoctorComment(
             @PathVariable String patientId,
             @PathVariable String requestId,

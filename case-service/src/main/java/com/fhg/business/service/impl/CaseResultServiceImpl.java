@@ -418,16 +418,13 @@ public class CaseResultServiceImpl implements CaseResultService {
             String riskLevel) {
         LambdaQueryWrapper<EcgCaseResultEntity> queryWrapper = new LambdaQueryWrapper<>();
         String tenantId = resolveTenantId();
-        
+
+        // 租户隔离始终生效：即使请求带了 patientId，也不能跨租户读取
+        if (!isGlobalTenant(tenantId)) {
+            queryWrapper.in(EcgCaseResultEntity::getTenantId, tenantId, "GLOBAL");
+        }
         if (patientId != null && !patientId.isBlank()) {
             queryWrapper.eq(EcgCaseResultEntity::getPatientId, patientId);
-        } else {
-            if (isGlobalTenant(tenantId)) {
-                // GLOBAL 租户（admin）可以看到所有数据
-            } else {
-                // 普通租户可以看到自己租户的数据 + GLOBAL 租户的数据
-                queryWrapper.in(EcgCaseResultEntity::getTenantId, tenantId, "GLOBAL");
-            }
         }
         
         if (deviceId != null && !deviceId.isBlank()) {

@@ -14,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -92,6 +93,7 @@ public class AdviceController {
 
     @PostMapping
     @Operation(summary = "Create advice")
+    @PreAuthorize("hasAnyRole('DOCTOR','ADMIN')")
     public ResponseEntity<ApiResult<AdviceResponse>> createAdvice(@Valid @RequestBody AdviceRequest request) {
         return ResponseEntity.ok(ApiResult.success(careWorkflowService.createAdvice(request)));
     }

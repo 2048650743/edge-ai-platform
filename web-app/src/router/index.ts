@@ -96,6 +96,12 @@ const routes: Array<RouteRecordRaw> = [
         meta: { title: 'Profile - MORTIS Clinical' }
       }
     ]
+  },
+  {
+    // 404 兜底：未知路径回到首页
+    path: '/:pathMatch(.*)*',
+    name: 'NotFound',
+    redirect: '/'
   }
 ]
 
