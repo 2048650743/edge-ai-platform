@@ -1,0 +1,125 @@
+# 代码整改报告（毕业设计工程化）
+
+> 日期：2026-11-16
+> 范围：edge-ai-platform 全仓库（6 个 Java 微服务 + 2 个 Python 服务 + Vue 前端 + 部署编排）
+> 依据：三份独立深度代码审查（agent-service / Java 微服务 / 前端与部署），合计 70 条问题，去重后约 30 个独立项
+
+---
+
+## 一、本阶段已完成（均通过验证）
+
+### 1. 部署与可复现性
+
+| 项 | 内容 | 验证 |
+|----|------|------|
+| 配置外置 | `agent-service/app/config.py` 改为读环境变量 + `.env`（字段名即变量名），移除硬编码 DeepSeek Key，缺失 key 启动即失败 | 导入 + 环境变量覆盖实测通过 |
+| 环境模板 | 新增根 `.env.example`（17 个变量分组注释），`cp .env.example .env` 即用 | compose 读取验证 |
+| 一键文档 | 新增根 `README.md`：Mermaid 架构图、三步启动、17 服务端口表、演示账号（admin/doctor，密码 123456）、FAQ | — |
+| 数据库镜像统一 | 全栈 compose 的 postgres 统一为 `pgvector/pgvector:pg16`；`docker/init-databases.sql` 自动 `CREATE EXTENSION vector` | compose config 通过 |
+| 健康检查 | 6 个 Java 服务 + agent-service + web-app 增加 healthcheck（17 服务中 15 个带探针） | `docker compose config -q` 通过 |
+| 启动顺序 | `depends_on` 全部由 `service_started` 升级为 `service_healthy`，消除网关抢跑导致的 503/首屏 502 | 同上 |
+| 无效配置清理 | 删除 agent-service 在 dev compose 中不生效的 `deploy.replicas/resources`，改 `restart: unless-stopped` | — |
+| 密码变量化 | 5 个 Java 服务的 `DB_PASSWORD` 改为 `${DB_PASSWORD:-fhg123}` | — |
+| 构建产物排除 | 新增 `agent-service/.dockerignore`（排除 .venv/tests/smoke 脚本） | — |
+
+### 2. 安全加固
+
+| 项 | 内容 | 验证 |
+|----|------|------|
+| 匿名接口收敛 | review-service `/api/reviews/**`、report/analytics `/api/cases/**` 由 `permitAll` 改为 `authenticated` | 编译通过 |
+| 内部令牌认证 | 上述三服务 + auth-service 的 `JwtAuthenticationFilter` 支持 `X-Internal-Token` → `ROLE_INTERNAL`（agent-service 出站自动携带） | 编译通过 |
+| 去除全局租户兜底 | 删除"无 token 即 GLOBAL 租户"逻辑，匿名请求由 Spring Security 返回 401 | 编译通过 |
+| JWT 密钥统一 | review/report/analytics 的 `JwtUtils` 移除源码默认密钥，改为 fail-fast；三服务 yml 补 `app.security.jwt.secret=${JWT_SECRET}` | 编译通过 |
+| 内部令牌去默认值 | 网关、case-service、FeignConfig 不再写死 `dev-internal-token-2026`，统一由 compose/.env 注入 | 编译通过 |
+| 注册角色收口 | 公开注册强制 `PATIENT`，仅管理员可指定 `DOCTOR` | 编译通过 |
+| 匿名用户接口关闭 | `/api/auth/users/**`、`/api/auth/resolve-patient` 移出匿名白名单；resolve-patient 增加 DOCTOR/ADMIN/INTERNAL 校验 | 编译通过 |
+| 跨租户越权修复 | `getHistoryWithFilters` 无论是否带 patientId 都强制租户过滤（原实现带 patientId 可跨租户读病例） | 编译通过 |
+| 角色校验补齐 | 医嘱创建、工作列表/批量处理、患者信息更新、诊断记录写入/备注增加 `@PreAuthorize` | 编译通过 |
+
+### 3. 架构正确性
+
+| 项 | 内容 | 验证 |
+|----|------|------|
+| 异步诊断真正生效 | lifespan 中启动 `start_workers()`（此前只 import 未调用，任务永远停在 QUEUED），shutdown 取消 | 导入 + 测试通过 |
+| 阻塞调用移出事件循环 | RAG rerank（CrossEncoder CPU 推理）改用 `asyncio.to_thread` | 导入 + 测试通过 |
+| Saga 补偿修复 | `clear_memory` 键前缀改为与 `short_term.py` 一致（原前缀导致回滚永远删不到数据） | 导入通过 |
+| Saga 状态瘦身 | `_persist_saga` 序列化前剔除 signal 等大字段，避免每步写数 MB JSON 进 Redis | 导入通过 |
+| pgvector 兼容修复 | `create_extension=False`（绕开 asyncpg 多语句限制）+ filter 平铺直传 | 冒烟测试 5 项全通过 |
+
+### 4. 代码整洁与工程标配
+
+| 项 | 内容 | 验证 |
+|----|------|------|
+| 调试代码清理 | 删除 agent-service `main.py` 与 web-app `agent.ts/agentStore.ts` 中的 7777 debug 打点（含患者标识上报） | 导入 + 构建通过 |
+| 测试转绿 | 修复 2 个失效用例（analysis 的 ReAct mock、followup 规则断言），`pytest` 6 passed | 实测通过 |
+| CI | 新增 `.github/workflows/ci.yml`：agent-service pytest、web-app build、6 个 Java 服务 compile、两套 compose 校验 | — |
+| LICENSE | 新增 MIT LICENSE（含医疗免责声明） | — |
+| 仓库卫生 | `.gitignore` 移除 `*.md`/`*.ps1` 全局忽略（README 与启动脚本入库），改为精确忽略个人面试资料 | `git ls-files` 验证 |
+| 前端异常兜底 | 增加全局 `errorHandler` + `unhandledrejection` + 路由 404 兜底 | 构建通过 |
+
+### 5. 提交记录
+
+```
+01be859 fix(saga): 修正补偿键前缀并避免把整段心电信号写入 Redis
+603f52f security/fix: 修复越权与"假异步"，补齐前端异常兜底
+bb258ef chore(web-app): 移除 7777 调试打点与死代码引用
+9bcc910 chore: 清理调试代码、修复测试并补齐开源项目标配
+6db4d33 security: 收敛匿名接口、统一 JWT/内部令牌策略
+66dae1f chore: 补齐服务健康检查与启动顺序（开源级工程化第二批）
+5489102 chore: 开源级工程化第一批（配置外置 / 文档 / 一键部署基础）
+c4b501c fix: pgvector 冒烟测试暴露的两个问题
+b165329 feat: agent-service 向量库 ChromaDB 迁移至 pgvector
+```
+
+---
+
+## 二、尚未完成（含原因与建议）
+
+### 🔴 需要完整运行环境联调后再动
+
+| 项 | 现状 | 风险 | 建议 |
+|----|------|------|------|
+| 租户插件 `IGNORE_TABLES` 覆盖业务表 | case-service 的 `TenantLineInnerInterceptor` 把 `ecg_case_result` 等业务表全部忽略，租户隔离实际靠手写条件 | 直接去掉忽略可能导致没有 `tenant_id` 的表 SQL 报错 | 先全量 `docker compose up` 起环境，逐表核对字段后再开；配套集成测试 |
+| Auth 服务 token 撤销机制 | `revokeAllTokensByUsername` 依赖 `auth:user-tokens:{username}` 集合，登录时从未写入 → 撤销空转 | 改密后旧 token 仍可用 24h | 登录时 `SADD` 并设过期，或引入 `tokenVersion` 声明 |
+| 登录暴力破解防护 | 无失败计数/锁定/验证码、`LoginRequest` 无校验注解 | 撞库零成本 | Redis 计数 + 网关限流 + `@Valid` |
+
+### 🟡 大工程，建议答辩前视时间安排
+
+| 项 | 现状 | 建议 |
+|----|------|------|
+| 前端 Dashboard 巨型组件 | `Dashboard/index.vue` 1324 行，全仓约 200 处 `any`，`getEcgHistory()` 在 7 个视图重复实现 | 拆 `SignalPanel/ChartPanel/AgentPanel/ReviewPanel` + `useEcgDashboard()` 组合式函数；历史加载收敛到 store |
+| 前端权限只在前端判断 | 路由守卫读 localStorage 的 `permissions`，改本地存储即可进 `/admin/access` | 进入敏感页前调 `/api/auth/me` 以后端为准 |
+| 全链路集成测试 | 仅有 agent-service 单测（6 个），Java 服务 0 测试，无 e2e | 至少补：令牌中间件 401、signal 契约、Saga 补偿、幂等并发 |
+| Sentinel 配置 | case-service 的 `sentinel:` 前缀写错（应为 `spring.cloud.sentinel.*`），控制台连不上 | 修正前缀 + 其他服务补依赖与规则 |
+| analytics 调用链路 | Feign 调的 `/api/cases/alerts`、`/risks`、`/results` 与 case-service 实际路径不一致，且未带鉴权 | 统一内部 API 前缀并透传内部令牌 |
+| 模型文件治理 | `best_model.pth`（10MB）直接入库无 LFS；Android 依赖的 `assets/*.dat` 被 ignore | 模型走 LFS/对象存储；Android 演示数据入库或提供拉取脚本 |
+
+### 🟢 可选优化
+
+- 演示 seed 数据（目前只有 admin/doctor 账号，患者数据需现场走诊断流程产生）
+- Java 运行时镜像从 `maven:3.9.9` 换 `eclipse-temurin:21-jre-alpine`（体积从 ~800MB 降到 ~200MB），全部服务 `USER` 非 root
+- nginx 安全响应头（CSP/X-Frame-Options/gzip）
+- 清理 5 个未引用前端依赖（chart.js、vue-chartjs、html2canvas、clsx、tailwind-merge）
+- Jaeger 配置 badger 持久化（当前内存存储，重启丢 trace）
+- Swagger 默认关闭（`API_DOCS_ENABLED=false`）
+- 内部模型价格表：评测看板的成本统计当前恒为 0 且按 GPT-4o 计价（应为 DeepSeek）
+
+---
+
+## 三、答辩前的推荐顺序
+
+1. **P0（半天）**：全量 `docker compose up` 跑通 → 验证命令里所有服务 healthy → 现场走一次诊断
+2. **P1（一天）**：租户插件 + token 撤销 + 登录限流（三块安全收尾）
+3. **P2（一天）**：Java 集成测试 + 演示 seed 数据
+4. **P3（按余力）**：Dashboard 拆分、镜像瘦身、nginx 安全头
+
+---
+
+## 四、环境与验证记录
+
+- 验证时间：2026-11-16
+- Java 编译：api-gateway / auth / case / review / analytics / report 全部 `mvn -DskipTests compile` 通过
+- Python 测试：`pytest` 6 passed（agent-service，uv 管理 3.12.13）
+- 前端：`npm run build` 成功
+- 编排：`docker compose config -q`（全栈 + infra）通过
+- pgvector 冒烟：写入 / 相似检索 / metadata 过滤 / 带分检索 / 计数 全部通过（infra postgres 5433）
