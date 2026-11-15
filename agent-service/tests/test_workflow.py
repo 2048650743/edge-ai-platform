@@ -96,11 +96,16 @@ async def test_analysis_node():
     mock_llm_response = MagicMock()
     mock_llm_response.content = '{"predicted_class": "N", "predicted_label": "Normal", "confidence": 0.95, "rejected": false, "risk_level": "LOW", "clinical_interpretation": "Normal sinus rhythm"}'
 
+    from langchain_core.messages import AIMessage
+    ai_message = AIMessage(content=mock_llm_response.content)  # 无 tool_calls：直接走推理兜底路径
+
     with patch("app.agents.analysis.ecg_inference") as mock_inference, \
          patch("app.agents.analysis.create_llm") as mock_llm_factory:
         mock_inference.ainvoke = AsyncMock(return_value=mock_inference_result)
         mock_llm = AsyncMock()
-        mock_llm.ainvoke = AsyncMock(return_value=mock_llm_response)
+        # bind_tools 是同步方法，必须返回同步对象；否则会拿到 coroutine
+        mock_llm.bind_tools = MagicMock(return_value=mock_llm)
+        mock_llm.ainvoke = AsyncMock(return_value=ai_message)
         mock_llm_factory.return_value = mock_llm
 
         result = await analysis_node(state)
@@ -166,5 +171,6 @@ async def test_followup_node_normal():
 
         result = await followup_node(state)
 
-    assert result["followup_type"] == "NONE"
+    # 实现按规则强制分配随访类型：正常心电（N/LOW）→ LIFESTYLE
+    assert result["followup_type"] == "LIFESTYLE"
     assert result["status"] == AgentStatus.COMPLETED

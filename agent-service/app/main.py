@@ -45,24 +45,6 @@ from app.telemetry import setup_telemetry, instrument_app, shutdown_telemetry
 
 logger = logging.getLogger(__name__)
 
-# #region debug-point instrumentation
-import urllib.request
-_DEBUG_SERVER_URL = 'http://127.0.0.1:7777/event'
-_DEBUG_SESSION_ID = 'agent-fetch-failed'
-def _debug_log_sync(hypothesis_id: str, location: str, msg: str, data: dict = None):
-    try:
-        payload = json.dumps({"sessionId": _DEBUG_SESSION_ID, "runId": "pre", "hypothesisId": hypothesis_id, "location": location, "msg": f"[DEBUG] {msg}", "data": data or {}, "ts": datetime.now().isoformat()}).encode()
-        req = urllib.request.Request(_DEBUG_SERVER_URL, data=payload, headers={"Content-Type": "application/json"}, method='POST')
-        urllib.request.urlopen(req, timeout=2)
-    except Exception:
-        pass
-async def _debug_log(hypothesis_id: str, location: str, msg: str, data: dict = None):
-    try:
-        await asyncio.get_event_loop().run_in_executor(None, _debug_log_sync, hypothesis_id, location, msg, data)
-    except Exception:
-        pass
-# #endregion
-
 nacos_client = NacosClient(
     server_addr=settings.NACOS_SERVER_ADDR,
     namespace=settings.NACOS_NAMESPACE,
@@ -428,7 +410,6 @@ async def _persist_agent_results(
 
 @app.post("/v1/diagnosis/stream")
 async def create_diagnosis_stream(request: DiagnosisRequest):
-    await _debug_log('A', 'main.py:create_diagnosis_stream', 'Agent stream 端点收到请求', {"request_id": request.request_id, "patient_id": request.patient_id, "signal_len": len(request.signal) if request.signal else 0})
     # Idempotency check for streaming endpoint
     idempotency_key = f"idempotency:{request.request_id}"
     try:
@@ -759,7 +740,7 @@ AI 模型分析结果：
         if explanation and base_confidence > 0:
             import re
             correct_pct = f"{base_confidence * 100:.1f}%"
-            explanation = re.sub(r'(置信度[为是]?\s*)\d+\.?\d*%', f'\g<1>' + correct_pct, explanation)
+            explanation = re.sub(r'(置信度[为是]?\s*)\d+\.?\d*%', r'\g<1>' + correct_pct, explanation)
             explanation = re.sub(r'\d+\.?\d*%[^。\n]*置信度', correct_pct, explanation)
             explanation = re.sub(r'置信度[^\d]*\d+\.?\d*%', f'置信度{correct_pct}', explanation)
             result["explanation"] = explanation

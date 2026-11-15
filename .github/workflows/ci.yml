@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  agent-service:
+    name: agent-service (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - name: Install dependencies
+        working-directory: agent-service
+        run: uv sync --frozen
+      - name: Run tests
+        working-directory: agent-service
+        run: uv run pytest -q
+        env:
+          LLM_API_KEY: ci-dummy-key
+
+  web-app:
+    name: web-app (Vue)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        working-directory: web-app
+        run: npm ci
+      - name: Build
+        working-directory: web-app
+        run: npm run build
+
+  java-services:
+    name: ${{ matrix.service }} (Java)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api-gateway, auth-service, case-service, review-service, analytics-service, report-service]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 21
+          distribution: temurin
+          cache: maven
+      - name: Compile
+        working-directory: ${{ matrix.service }}
+        run: mvn -B -q -DskipTests compile
+
+  compose-validate:
+    name: docker compose config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create env from template
+        run: cp .env.example .env
+      - name: Validate full stack compose
+        run: docker compose config -q
+      - name: Validate infra compose
+        run: docker compose -f docker-compose.infra.yml config -q

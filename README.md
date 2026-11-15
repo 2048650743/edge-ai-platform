@@ -7,6 +7,7 @@
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.116-009688?logo=fastapi&logoColor=white)
 ![Vue](https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs&logoColor=white)
+![CI](https://github.com/2048650743/edge-ai-platform/actions/workflows/ci.yml/badge.svg)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-6DB33F?logo=springboot&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-4169E1?logo=postgresql&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker%20Compose-ready-2496ED?logo=docker&logoColor=white)
@@ -291,9 +292,11 @@ cd web-app && npm run test
 - [x] pgvector 替换 ChromaDB（向量库容器化）
 - [x] 配置外置（.env 统一管理）
 - [x] 全服务 healthcheck + 启动顺序治理（17 服务中 15 个带探针，依赖改为 healthy 就绪）
-- [ ] 关键链路集成测试与 CI（GitHub Actions）
+- [x] 安全加固：匿名接口收敛（review/report/analytics 改 authenticated + 内部令牌认证）、统一 JWT 密钥策略（全部 fail-fast）
+- [x] 清理遗留调试代码（agent-service / web-app 的 7777 打点）
+- [x] 单元测试转绿（`pytest` 6 passed）+ GitHub Actions CI（Python / Vue / Java / compose 校验）
 - [ ] 前端组件拆分（Dashboard 1300 行 → 组合式函数）
-- [ ] 安全加固：匿名接口收敛（review/report/analytics）、统一 JWT 密钥策略
+- [ ] 集成测试：诊断全链路 e2e
 
 ---
 
