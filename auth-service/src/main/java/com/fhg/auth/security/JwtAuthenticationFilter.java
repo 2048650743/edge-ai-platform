@@ -8,6 +8,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -26,6 +28,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final UserDetailsService userDetailsService;
     private final StringRedisTemplate redisTemplate;
 
+    /** 服务间内部令牌（未配置时为空：内部调用将无法通过鉴权） */
+    @Value("${app.security.internal-token:}")
+    private String internalToken;
+
     public JwtAuthenticationFilter(
             JwtUtils jwtUtils,
             UserDetailsService userDetailsService,
@@ -41,6 +47,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         final String authHeader = request.getHeader("Authorization");
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            // 服务间内部调用：凭 X-Internal-Token 以 ROLE_INTERNAL 身份通过鉴权
+            String internalTokenHeader = request.getHeader("X-Internal-Token");
+            if (internalTokenHeader != null && !internalToken.isBlank()
+                    && internalToken.equals(internalTokenHeader)) {
+                UsernamePasswordAuthenticationToken internalAuth = new UsernamePasswordAuthenticationToken(
+                        "internal-service", null,
+                        java.util.List.of(new SimpleGrantedAuthority("ROLE_INTERNAL")));
+                internalAuth.setDetails(new org.springframework.security.web.authentication.WebAuthenticationDetailsSource().buildDetails(request));
+                SecurityContextHolder.getContext().setAuthentication(internalAuth);
+            }
             filterChain.doFilter(request, response);
             return;
         }

@@ -134,7 +134,7 @@ services:
       SERVICE_IP: ai-inference-service
       SERVICE_PORT: "8000"
       # 入站内部令牌校验：防止绕过 case-service 的配额/缓存管控直连推理
-      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token-2026}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
       OTEL_ENABLED: "true"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       OTEL_SAMPLING_RATE: "1.0"
@@ -155,8 +155,8 @@ services:
     container_name: fhg-case
     environment:
       AI_BASE_URL: http://ai-inference-service:8000
-      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-fhgnet-2026-do-not-use-in-prod}
-      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token-2026}
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
       API_DOCS_ENABLED: ${API_DOCS_ENABLED:-true}
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_DISCOVERY_ENABLED: "true"
@@ -206,7 +206,8 @@ services:
         SERVICE_NAME: auth-service
     container_name: fhg-auth
     environment:
-      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-fhgnet-2026-do-not-use-in-prod}
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
       API_DOCS_ENABLED: ${API_DOCS_ENABLED:-true}
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_DISCOVERY_ENABLED: "true"
@@ -244,6 +245,8 @@ services:
         SERVICE_NAME: review-service
     container_name: fhg-review
     environment:
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_DISCOVERY_ENABLED: "true"
       NACOS_REGISTER_ENABLED: "true"
@@ -280,6 +283,8 @@ services:
         SERVICE_NAME: analytics-service
     container_name: fhg-analytics
     environment:
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_DISCOVERY_ENABLED: "true"
       NACOS_REGISTER_ENABLED: "true"
@@ -316,6 +321,8 @@ services:
         SERVICE_NAME: report-service
     container_name: fhg-report
     environment:
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_DISCOVERY_ENABLED: "true"
       NACOS_REGISTER_ENABLED: "true"
@@ -353,7 +360,7 @@ services:
         SERVICE_NAME: api-gateway
     container_name: fhg-gateway
     environment:
-      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token-2026}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_DISCOVERY_ENABLED: "true"
       NACOS_REGISTER_ENABLED: "true"
@@ -400,7 +407,7 @@ services:
       REVIEW_SERVICE_URL: http://review-service:8083
       AUTH_SERVICE_URL: http://auth-service:8082
       # 出站内部令牌（调 case-service / ai-inference-service）+ 入站校验（网关注入）
-      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token-2026}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-zh-v1.5}
       RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-base}
       RAG_TOP_K: "5"

@@ -6,8 +6,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -25,6 +27,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtUtils jwtUtils;
     private final UserDetailsService userDetailsService;
     private final StringRedisTemplate redisTemplate;
+
+    /** 服务间内部令牌（未配置时为空：内部调用将无法通过鉴权） */
+    @Value("${app.security.internal-token:}")
+    private String internalToken;
 
     public JwtAuthenticationFilter(
             JwtUtils jwtUtils,
@@ -45,8 +51,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             final String username;
 
             if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-                // For internal service calls without JWT, set default tenant to GLOBAL
-                TenantContext.setTenantId("GLOBAL");
+                // 服务间内部调用：凭 X-Internal-Token 认证，租户来自网关注入的 X-Tenant-Id
+                String internalTokenHeader = request.getHeader("X-Internal-Token");
+                if (internalTokenHeader != null && !internalToken.isBlank()
+                        && internalToken.equals(internalTokenHeader)) {
+                    String tenantId = request.getHeader("X-Tenant-Id");
+                    TenantContext.setTenantId(tenantId == null || tenantId.isBlank() ? "GLOBAL" : tenantId);
+                    UsernamePasswordAuthenticationToken internalAuth = new UsernamePasswordAuthenticationToken(
+                            "internal-service", null,
+                            java.util.List.of(new SimpleGrantedAuthority("ROLE_INTERNAL")));
+                    internalAuth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                    SecurityContextHolder.getContext().setAuthentication(internalAuth);
+                    filterChain.doFilter(request, response);
+                    return;
+                }
+                // 既无 JWT 也无内部令牌：不设置身份/租户，由 Spring Security 返回 401
                 filterChain.doFilter(request, response);
                 return;
             }

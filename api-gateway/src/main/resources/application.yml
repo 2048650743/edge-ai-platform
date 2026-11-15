@@ -120,11 +120,11 @@ spring:
           filters:
             - RewritePath=/api/agent/(?<segment>.*), /v1/$\{segment}
             # agent-service 校验内部令牌（default-filters 已剥离外部伪造值，此处注入可信值）
-            - SetRequestHeader=X-Internal-Token, ${INTERNAL_TOKEN:dev-internal-token-2026}
+            - SetRequestHeader=X-Internal-Token, ${INTERNAL_TOKEN}
         - id: agent-service-ws-route
           uri: lb:ws://agent-service
           predicates:
             - Path=/ws/agent/**
           filters:
             # 与 HTTP 路由一致：agent-service 的 WS 握手同样校验内部令牌
-            - SetRequestHeader=X-Internal-Token, ${INTERNAL_TOKEN:dev-internal-token-2026}
+            - SetRequestHeader=X-Internal-Token, ${INTERNAL_TOKEN}

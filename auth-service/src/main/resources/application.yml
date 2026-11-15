@@ -80,6 +80,8 @@ app:
     jwt:
       # 无默认值，未注入 JWT_SECRET 时启动失败（与 case-service 共用同一密钥签发/校验）
       secret: ${JWT_SECRET}
+    # 服务间内部令牌（case-service 等内部调用凭此通过鉴权）
+    internal-token: ${INTERNAL_TOKEN}
   avatar:
     storage-dir: ${AVATAR_STORAGE_DIR:uploads/avatars}
     default-url: ${DEFAULT_AVATAR_URL:/default-avatar.svg}

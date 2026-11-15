@@ -9,6 +9,8 @@ import com.fhg.auth.service.RbacService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -321,12 +323,17 @@ public class RbacServiceImpl implements RbacService {
         String tenantId = normalizeTenantId(request.tenantId());
         requireTenantExists(tenantId, true);
         
-        String roleKey = (request.role() != null && !request.role().isBlank()) 
-                ? request.role().trim().toUpperCase(Locale.ROOT) 
-                : "DOCTOR";
-        
-        if (!roleKey.equals("PATIENT") && !roleKey.equals("DOCTOR")) {
-            roleKey = "DOCTOR";
+        // 安全策略：公开注册一律为 PATIENT；只有已登录的管理员才能指定 DOCTOR 等角色
+        String roleKey = "PATIENT";
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        boolean adminCaller = authentication != null && authentication.isAuthenticated()
+                && authentication.getAuthorities().stream()
+                        .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        if (adminCaller && request.role() != null && !request.role().isBlank()) {
+            roleKey = request.role().trim().toUpperCase(Locale.ROOT);
+            if (!roleKey.equals("PATIENT") && !roleKey.equals("DOCTOR")) {
+                roleKey = "PATIENT";
+            }
         }
         
         SysRoleEntity role = sysRoleMapper.selectOne(new LambdaQueryWrapper<SysRoleEntity>()

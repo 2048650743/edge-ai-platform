@@ -9,6 +9,14 @@ server:
   port: 8085
 
 app:
+  security:
+    jwt:
+      # 无默认值：未注入 JWT_SECRET 时启动失败（密钥不进源码仓库）
+      secret: ${JWT_SECRET}
+    # 服务间内部令牌（agent-service 出站自动携带；网关已剥离外部伪造值）
+    internal-token: ${INTERNAL_TOKEN}
+
+app:
   report:
     dir: ${REPORT_DIR:reports}
 

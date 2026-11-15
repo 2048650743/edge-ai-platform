@@ -31,7 +31,7 @@ public class FeignConfig {
      */
     @Bean
     public RequestInterceptor internalTokenInterceptor(
-            @Value("${app.security.internal-token:dev-internal-token-2026}") String internalToken) {
+            @Value("${app.security.internal-token}") String internalToken) {
         return template -> template.header("X-Internal-Token", internalToken);
     }
 }

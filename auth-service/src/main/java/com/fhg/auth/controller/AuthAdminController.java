@@ -114,9 +114,10 @@ public class AuthAdminController {
 
     /**
      * 按姓名解析患者：查找到返回，未找到自动创建
-     * 供 case-service 调用，实现"输入姓名→自动获取 patientId"
+     * 供医生工作台调用（需要医生/管理员身份；case-service 内部调用走内部令牌）
      */
     @PostMapping("/resolve-patient")
+    @PreAuthorize("hasAnyRole('DOCTOR','ADMIN') or hasRole('INTERNAL')")
     public ResponseEntity<?> resolvePatient(@RequestBody Map<String, String> body) {
         String realName = body.get("realName");
         try {

@@ -23,8 +23,8 @@ app:
     jwt:
       # 无默认值，未注入 JWT_SECRET 时启动失败（密钥不进源码仓库）
       secret: ${JWT_SECRET}
-    # 服务间内部令牌：网关已剥离外部伪造值，仅容器网络内可信
-    internal-token: ${INTERNAL_TOKEN:dev-internal-token-2026}
+    # 服务间内部令牌：网关已剥离外部伪造值，仅容器网络内可信（无默认值，未注入则启动失败）
+    internal-token: ${INTERNAL_TOKEN}
   cache:
     redis:
       ttl-seconds: ${ECG_CACHE_TTL_SECONDS:300}
