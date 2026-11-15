@@ -63,6 +63,10 @@ def get_vectorstore(collection_name: Optional[str] = None) -> PGVector:
                 collection_name=name,
                 async_mode=True,
                 use_jsonb=True,
+                # 扩展由 _ensure_pgvector_extension() 用 psycopg 预先建好；
+                # langchain-postgres 的 async 建扩展会把两条 SQL 拼一条发，
+                # asyncpg 不允许（cannot insert multiple commands into a prepared statement）
+                create_extension=False,
                 pre_delete_collection=False,
             )
             logger.info(f"pgvector vectorstore initialized: collection={name}")
@@ -85,10 +89,9 @@ async def similarity_search(
     collection_name: Optional[str] = None,
 ) -> List[Document]:
     vs = get_vectorstore(collection_name)
-    # Chroma 风格的平铺 filter {"patient_id": "x"} 转成 langchain-postgres 的
-    # {"metadata": {"patient_id": "x"}}（JSONB 包含查询）
-    pg_filter = {"metadata": filter} if filter else None
-    return await vs.asimilarity_search(query, k=k, filter=pg_filter)
+    # langchain-postgres 的 filter 就是平铺的 metadata 字段（{"source": "x"}），
+    # 与 Chroma 的平铺风格一致，直接透传
+    return await vs.asimilarity_search(query, k=k, filter=filter)
 
 
 async def similarity_search_with_score(
@@ -98,8 +101,7 @@ async def similarity_search_with_score(
     collection_name: Optional[str] = None,
 ) -> List[Tuple[Document, float]]:
     vs = get_vectorstore(collection_name)
-    pg_filter = {"metadata": filter} if filter else None
-    return await vs.asimilarity_search_with_relevance_scores(query, k=k, filter=pg_filter)
+    return await vs.asimilarity_search_with_relevance_scores(query, k=k, filter=filter)
 
 
 async def count_documents(collection_name: Optional[str] = None) -> int:
