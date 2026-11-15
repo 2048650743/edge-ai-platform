@@ -1,5 +1,7 @@
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, fields
+from pathlib import Path
+from typing import Any
 
 
 @dataclass
@@ -9,7 +11,8 @@ class Settings:
     LLM_FALLBACK_MODEL: str = "deepseek-chat"
     LLM_TEMPERATURE: float = 0.1
     LLM_MAX_TOKENS: int = 4096
-    LLM_API_KEY: str = "sk-56988a649e954d7f996b166bf623a3a9"
+    # 不提供默认值：必须通过环境变量 / .env 注入（参考根目录 .env.example）
+    LLM_API_KEY: str = ""
     LLM_BASE_URL: str = "https://api.deepseek.com/v1"
 
     AI_INFERENCE_URL: str = "http://localhost:8000"
@@ -70,7 +73,63 @@ class Settings:
     ANALYSIS_STEP_TIMEOUT_SECONDS: int = 300
 
     # 服务间内部令牌：入站请求校验 + 出站调用注入（网关同样以此值注入，见 docker-compose INTERNAL_TOKEN）
-    INTERNAL_TOKEN: str = os.getenv("INTERNAL_TOKEN", "dev-internal-token-2026")
+    INTERNAL_TOKEN: str = "dev-internal-token-2026"
 
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_ENV_FILES = (_REPO_ROOT / ".env", _REPO_ROOT / "agent-service" / ".env")
+
+
+def _load_dotenv() -> None:
+    """极简 .env 加载（不引入额外依赖）：已存在的真实环境变量优先。"""
+    for path in _ENV_FILES:
+        if not path.is_file():
+            continue
+        try:
+            content = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for line in content.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key = key.strip()
+            value = value.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = value
+
+
+def _coerce(raw: str, target_type: Any) -> Any:
+    if target_type is bool:
+        return raw.strip().lower() in ("1", "true", "yes", "on")
+    if target_type is int:
+        return int(raw)
+    if target_type is float:
+        return float(raw)
+    return raw
+
+
+def _apply_env(instance: "Settings") -> None:
+    """用环境变量覆盖 dataclass 默认值（字段名即环境变量名）。"""
+    for field in fields(instance):
+        raw = os.environ.get(field.name)
+        if raw is None or raw == "":
+            continue
+        try:
+            setattr(instance, field.name, _coerce(raw, field.type))
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(
+                f"环境变量 {field.name}={raw!r} 无法转换为 {field.type}: {exc}"
+            ) from exc
+
+
+_load_dotenv()
 settings = Settings()
+_apply_env(settings)
+
+if not settings.LLM_API_KEY:
+    raise RuntimeError(
+        "LLM_API_KEY 未配置。请在项目根目录创建 .env 并设置 LLM_API_KEY"
+        "（参考 .env.example），或直接注入同名环境变量。"
+    )
