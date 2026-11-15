@@ -182,6 +182,13 @@ class AliasJSONResponse(JSONResponse):
 
 app.default_response_class = AliasJSONResponse
 
+# 入站内部令牌校验（HTTP 401 / WebSocket 握手拒绝）。
+# 需注册在 CORSMiddleware 之前，使 CORS 位于外层：浏览器 preflight OPTIONS 由 CORS
+# 直接短路应答，不会被令牌校验拦截。
+from app.middleware.internal_auth import InternalTokenMiddleware
+
+app.add_middleware(InternalTokenMiddleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -339,7 +346,10 @@ async def _persist_agent_results(
     from app.config import settings
 
     case_service_url = settings.CASE_SERVICE_URL
-    headers = {"Content-Type": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        "X-Internal-Token": settings.INTERNAL_TOKEN,
+    }
 
     # 1. Persist advice (from explanation)
     explanation_summary = final_state.get("explanation_summary", "")
@@ -633,7 +643,10 @@ async def create_simple_diagnosis(request: SimpleDiagnosisRequest):
         signal_for_inference = signal
     inference_result = None
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(
+            timeout=30,
+            headers={"X-Internal-Token": settings.INTERNAL_TOKEN},
+        ) as client:
             inference_payload = {
                 "requestId": session_id,
                 "patientId": request.patient_id,
@@ -792,7 +805,10 @@ AI 模型分析结果：
                 "sourceType": "PATIENT_APP",
                 "createdBy": request.patient_id,
             }
-            async with httpx.AsyncClient(timeout=30) as client:
+            async with httpx.AsyncClient(
+                timeout=30,
+                headers={"X-Internal-Token": settings.INTERNAL_TOKEN},
+            ) as client:
                 resp = await client.post(
                     f"{settings.CASE_SERVICE_URL}/api/cases/analyze",
                     json=analyze_payload,
@@ -1096,7 +1112,10 @@ async def get_self_tests():
     """获取患者自测数据"""
     import httpx
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(
+            timeout=10,
+            headers={"X-Internal-Token": settings.INTERNAL_TOKEN},
+        ) as client:
             resp = await client.get(f"{settings.CASE_SERVICE_URL}/api/cases/history?limit=200")
             if resp.status_code == 200:
                 data = resp.json()

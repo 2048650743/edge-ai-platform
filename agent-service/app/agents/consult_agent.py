@@ -28,7 +28,10 @@ async def query_patient_info(patient_id: str) -> dict:
     """查询患者的基本信息，包括年龄、性别、病史等。"""
     try:
         import httpx
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(
+            timeout=10,
+            headers={"X-Internal-Token": settings.INTERNAL_TOKEN},
+        ) as client:
             resp = await client.get(f"{settings.CASE_SERVICE_URL}/api/case/patient/{patient_id}/info")
             if resp.status_code == 200:
                 return resp.json()
@@ -42,7 +45,10 @@ async def query_advice_list(patient_id: str) -> list:
     """查询医生给患者的建议列表。"""
     try:
         import httpx
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(
+            timeout=10,
+            headers={"X-Internal-Token": settings.INTERNAL_TOKEN},
+        ) as client:
             resp = await client.get(f"{settings.CASE_SERVICE_URL}/api/case/patient/{patient_id}/advices")
             if resp.status_code == 200:
                 data = resp.json()
@@ -57,7 +63,10 @@ async def query_followup_plans(patient_id: str) -> list:
     """查询患者的随访计划。"""
     try:
         import httpx
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(
+            timeout=10,
+            headers={"X-Internal-Token": settings.INTERNAL_TOKEN},
+        ) as client:
             resp = await client.get(f"{settings.CASE_SERVICE_URL}/api/case/patient/{patient_id}/followups")
             if resp.status_code == 200:
                 data = resp.json()

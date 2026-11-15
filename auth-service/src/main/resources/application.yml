@@ -76,6 +76,10 @@ knife4j:
     language: zh_cn
 
 app:
+  security:
+    jwt:
+      # 无默认值，未注入 JWT_SECRET 时启动失败（与 case-service 共用同一密钥签发/校验）
+      secret: ${JWT_SECRET}
   avatar:
     storage-dir: ${AVATAR_STORAGE_DIR:uploads/avatars}
     default-url: ${DEFAULT_AVATAR_URL:/default-avatar.svg}

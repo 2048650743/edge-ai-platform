@@ -18,7 +18,8 @@ public class JwtUtils {
     private final long expirationMs;
 
     public JwtUtils(
-            @Value("${app.security.jwt.secret:FhgNetEdgeAiPlatformSecretKey2026ForCommercialUse!!}") String secretKeyStr,
+            // 密钥无源码默认值：未注入 JWT_SECRET 时启动直接失败（fail-fast），防止已知默认密钥被伪造 token
+            @Value("${app.security.jwt.secret}") String secretKeyStr,
             @Value("${app.security.jwt.expiration-ms:86400000}") long expirationMs
     ) {
         this.secretKey = Keys.hmacShaKeyFor(secretKeyStr.getBytes());

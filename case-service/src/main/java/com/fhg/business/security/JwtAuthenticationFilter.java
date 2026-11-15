@@ -6,8 +6,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -16,24 +18,32 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.List;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final Logger logger = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
     private static final String TOKEN_PREFIX = "auth:token:";
+    private static final String INTERNAL_TOKEN_HEADER = "X-Internal-Token";
+    private static final String TENANT_HEADER = "X-Tenant-Id";
 
     private final JwtUtils jwtUtils;
     private final UserDetailsService userDetailsService;
     private final StringRedisTemplate redisTemplate;
+    private final String internalToken;
 
     public JwtAuthenticationFilter(
             JwtUtils jwtUtils,
             UserDetailsService userDetailsService,
-            StringRedisTemplate redisTemplate
+            StringRedisTemplate redisTemplate,
+            // 服务间内部令牌：网关已剥离外部伪造值，仅容器网络内可信；
+            // 默认值仅用于本地开发，生产必须通过环境变量注入
+            @Value("${app.security.internal-token:dev-internal-token-2026}") String internalToken
     ) {
         this.jwtUtils = jwtUtils;
         this.userDetailsService = userDetailsService;
         this.redisTemplate = redisTemplate;
+        this.internalToken = internalToken;
     }
 
     @Override
@@ -41,43 +51,27 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         try {
             final String authHeader = request.getHeader("Authorization");
-            final String jwt;
-            final String username;
 
             if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-                // Check if tenant ID is passed via header from other microservices
-                String tenantIdFromHeader = request.getHeader("X-Tenant-Id");
-                if (tenantIdFromHeader != null && !tenantIdFromHeader.isBlank()) {
-                    logger.debug("Tenant ID from X-Tenant-Id header: {}", tenantIdFromHeader);
-                    TenantContext.setTenantId(tenantIdFromHeader);
-                } else {
-                    // For internal service calls without JWT and without tenant header, set default tenant to GLOBAL
-                    logger.debug("No Authorization header found, setting TenantContext to GLOBAL");
-                    TenantContext.setTenantId("GLOBAL");
-                }
+                handleInternalServiceCall(request);
                 filterChain.doFilter(request, response);
                 return;
             }
 
-            jwt = authHeader.substring(7);
+            String jwt = authHeader.substring(7);
             try {
-                // 始终从 JWT 中提取租户 ID（无论 token 是否在 Redis 中）
-                // 这样 /api/cases/** 等 public 端点也能获得正确的租户上下文
-                if (jwtUtils.isTokenValid(jwt)) {
-                    String tenantId = jwtUtils.extractTenantId(jwt);
-                    tenantId = tenantId == null ? "DEFAULT" : tenantId;
-                    TenantContext.setTenantId(tenantId);
-                    logger.debug("Setting TenantContext to {} from JWT", tenantId);
-                }
-
-                username = jwtUtils.extractUsername(jwt);
+                String username = jwtUtils.extractUsername(jwt);
 
                 if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                    UserDetails userDetails = this.userDetailsService.loadUserByUsername(username);
-
+                    // 登出撤销防线：租户上下文与认证都要求 token 仍在 Redis 白名单中，
+                    // 已撤销 token 即使签名有效也不能再携带租户身份访问数据
                     boolean tokenInRedis = Boolean.TRUE.equals(redisTemplate.hasKey(TOKEN_PREFIX + jwt));
-                    if (tokenInRedis) {
-                        logger.debug("Setting full authentication for username: {}", username);
+
+                    if (tokenInRedis && jwtUtils.isTokenValid(jwt)) {
+                        String tenantId = jwtUtils.extractTenantId(jwt);
+                        TenantContext.setTenantId(tenantId == null ? "DEFAULT" : tenantId);
+
+                        UserDetails userDetails = this.userDetailsService.loadUserByUsername(username);
                         UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
                                 userDetails,
                                 null,
@@ -85,6 +79,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         );
                         authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                         SecurityContextHolder.getContext().setAuthentication(authToken);
+                    } else {
+                        logger.debug("JWT rejected (revoked or expired): username={}", username);
                     }
                 }
             } catch (Exception e) {
@@ -95,5 +91,28 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         } finally {
             TenantContext.clear();
         }
+    }
+
+    /**
+     * 无用户 JWT 时的服务间调用处理：仅当内部令牌匹配时才信任 X-Tenant-Id 并建立内部认证，
+     * 匿名请求不再默认 GLOBAL 租户（收紧后被 authenticated() 拦截为 401）
+     */
+    private void handleInternalServiceCall(HttpServletRequest request) {
+        String providedToken = request.getHeader(INTERNAL_TOKEN_HEADER);
+        if (providedToken == null || !providedToken.equals(internalToken)) {
+            return;
+        }
+        String tenantId = request.getHeader(TENANT_HEADER);
+        if (tenantId != null && !tenantId.isBlank()) {
+            TenantContext.setTenantId(tenantId);
+        }
+        UsernamePasswordAuthenticationToken internalAuth = new UsernamePasswordAuthenticationToken(
+                "INTERNAL_SERVICE",
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_INTERNAL"))
+        );
+        internalAuth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+        SecurityContextHolder.getContext().setAuthentication(internalAuth);
+        logger.debug("Internal service call authenticated: tenantId={}", tenantId);
     }
 }

@@ -98,7 +98,10 @@ def should_continue_after_explanation(state: DiagnosisState) -> Literal["review"
 def should_continue_after_review(state: DiagnosisState) -> Literal["followup", "__end__", "wait_human"]:
     if state.get("status") == AgentStatus.FAILED:
         return "__end__"
-    # 无论是否等待人工审核，都必须生成随访计划
+    if state.get("status") == AgentStatus.WAITING_HUMAN:
+        # 低置信度案例：路由到 wait_human，由 interrupt_before=["wait_human"] 挂起等待医生裁决
+        return "wait_human"
+    # 无论是否等待人工审核，都必须生成随访计划（挂起案例在医生裁决后同样生成）
     return "followup"
 
 

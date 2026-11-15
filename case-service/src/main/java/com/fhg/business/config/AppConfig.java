@@ -90,6 +90,21 @@ public class AppConfig {
                 .build();
     }
 
+    /**
+     * RabbitMQ publisher confirm 回调：broker 未确认（NACK）时记录错误日志，
+     * 与发送侧重试、QUEUED/FAILED 状态落库共同构成发送侧可靠性闭环
+     */
+    @Bean
+    public org.springframework.boot.ApplicationRunner rabbitConfirmCallback(
+            org.springframework.amqp.rabbit.core.RabbitTemplate rabbitTemplate) {
+        return args -> rabbitTemplate.setConfirmCallback((correlationData, ack, cause) -> {
+            if (!ack) {
+                org.slf4j.LoggerFactory.getLogger(AppConfig.class)
+                        .error("RabbitMQ publisher confirm NACK: correlationData={}, cause={}", correlationData, cause);
+            }
+        });
+    }
+
     private static final Set<String> IGNORE_TABLES = new HashSet<>(Arrays.asList(
             "tenant_quota",
             "sys_user",

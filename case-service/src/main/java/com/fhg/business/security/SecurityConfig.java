@@ -66,16 +66,12 @@ public class SecurityConfig implements WebMvcConfigurer {
                                 "/doc.html",
                                 "/webjars/**"
                         ).permitAll()
-                        .requestMatchers("/api/cases/**").permitAll()
-                        .requestMatchers("/api/case/**").permitAll()
-                        .requestMatchers("/api/devices/**").permitAll()
-                        .requestMatchers("/api/patients/**").permitAll()
-                        .requestMatchers("/api/worklist/**").permitAll()
-                        .requestMatchers("/api/advice/**").permitAll()
-                        .requestMatchers("/api/feedback/**").permitAll()
-                        .requestMatchers("/api/followups/**").permitAll()
-                        .requestMatchers("/api/diagnosis/**").permitAll()
-                        .requestMatchers("/api/collections/**").permitAll()
+                        // 业务端点一律需要认证（用户 JWT 或服务间内部令牌），防止匿名 + GLOBAL 默认租户越权
+                        .requestMatchers(
+                                "/api/cases/**", "/api/case/**", "/api/devices/**", "/api/patients/**",
+                                "/api/worklist/**", "/api/advice/**", "/api/feedback/**", "/api/followups/**",
+                                "/api/diagnosis/**", "/api/collections/**"
+                        ).authenticated()
                         .anyRequest().authenticated()
                 )
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

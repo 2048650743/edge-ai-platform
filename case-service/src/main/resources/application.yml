@@ -19,10 +19,16 @@ ai:
   base-url: ${AI_BASE_URL:lb://ai-inference-service}
 
 app:
+  security:
+    jwt:
+      # 无默认值，未注入 JWT_SECRET 时启动失败（密钥不进源码仓库）
+      secret: ${JWT_SECRET}
+    # 服务间内部令牌：网关已剥离外部伪造值，仅容器网络内可信
+    internal-token: ${INTERNAL_TOKEN:dev-internal-token-2026}
   cache:
     redis:
       ttl-seconds: ${ECG_CACHE_TTL_SECONDS:300}
-      null-ttl-seconds: ${ECG_CACHE_NULL_TTL_SECONDS:45}
+      null-ttl-seconds: ${ECG_CACHE_NULL_TTL_SECONDS:1800}
       jitter-seconds: ${ECG_CACHE_JITTER_SECONDS:120}
       lock-seconds: ${ECG_CACHE_LOCK_SECONDS:8}
       wait-ms: ${ECG_CACHE_WAIT_MS:80}
@@ -91,6 +97,9 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASS:guest}
+    # 发送侧可靠性：broker 确认 + 未路由消息返回，配合发送重试与失败落库兜底
+    publisher-confirm-type: correlated
+    publisher-returns: true
   sql:
     init:
       mode: always
@@ -106,6 +115,8 @@ mybatis-plus:
 springdoc:
   api-docs:
     path: /v3/api-docs
+    # 生产环境注入 API_DOCS_ENABLED=false 关闭文档暴露
+    enabled: ${API_DOCS_ENABLED:true}
   swagger-ui:
     path: /swagger-ui.html
 
