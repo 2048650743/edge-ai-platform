@@ -211,13 +211,24 @@ class SagaOrchestrator:
         try:
             r = await get_shared_redis()
             key = f"{self.SAGA_KEY_PREFIX}{context.saga_id}"
+            # 大字段（整段心电信号）不入 Redis：每步都写一次会把内存打爆，
+            # 且崩溃恢复只需要步骤结果摘要
+            _LARGE_FIELDS = ("signal", "rawSignal", "raw_signal", "waveform")
+            safe_data = {
+                step: (
+                    {k: v for k, v in value.items() if k not in _LARGE_FIELDS}
+                    if isinstance(value, dict)
+                    else value
+                )
+                for step, value in context.data.items()
+            }
             data = {
                 "saga_id": context.saga_id,
                 "session_id": context.session_id,
                 "request_id": context.request_id,
                 "patient_id": context.patient_id,
                 "status": context.status,
-                "data": context.data,
+                "data": safe_data,
                 "steps": [asdict(s) for s in context.steps],
                 "created_at": context.created_at,
                 "updated_at": datetime.now().isoformat(),

@@ -175,8 +175,8 @@ async def clear_memory(ctx: SagaContext) -> None:
     try:
         from app.redis_pool import get_shared_redis
         r = await get_shared_redis()
-        # Remove short-term memory entries for this session
-        keys = await r.keys(f"memory:short_term:{ctx.patient_id}:*")
+        # 与 app/memory/short_term.py 的键格式保持一致：memory:short:patient:{id}[:diagnoses]
+        keys = await r.keys(f"memory:short:patient:{ctx.patient_id}*")
         if keys:
             await r.delete(*keys)
         logger.info(f"[Saga] Memory cleared for patient: {ctx.patient_id}")
