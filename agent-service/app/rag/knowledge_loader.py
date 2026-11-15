@@ -6,7 +6,7 @@ from typing import List
 from langchain_core.documents import Document
 
 from app.config import settings
-from app.rag.vectorstore import get_vectorstore, add_documents
+from app.rag.vectorstore import get_vectorstore, add_documents, count_documents
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +54,7 @@ async def initialize_knowledge_base():
     knowledge_path = settings.KNOWLEDGE_DATA_PATH
 
     vs = get_vectorstore()
-    existing_count = vs._collection.count()
+    existing_count = await count_documents()
 
     if existing_count > 0:
         logger.info(f"Knowledge base already contains {existing_count} documents, skipping initialization")

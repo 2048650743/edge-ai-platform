@@ -17,8 +17,7 @@ class Settings:
     REVIEW_SERVICE_URL: str = "http://localhost:8083"
     AUTH_SERVICE_URL: str = "http://localhost:8082"
 
-    CHROMA_PERSIST_DIR: str = "./chroma_data"
-    CHROMA_COLLECTION_NAME: str = "ecg_medical_knowledge"
+    PGVECTOR_COLLECTION_NAME: str = "ecg_medical_knowledge"
     EMBEDDING_MODEL: str = "BAAI/bge-small-zh-v1.5"
     RERANKER_MODEL: str = "BAAI/bge-reranker-base"
     RAG_TOP_K: int = 5
@@ -69,6 +68,9 @@ class Settings:
 
     STEP_TIMEOUT_SECONDS: int = 180
     ANALYSIS_STEP_TIMEOUT_SECONDS: int = 300
+
+    # 服务间内部令牌：入站请求校验 + 出站调用注入（网关同样以此值注入，见 docker-compose INTERNAL_TOKEN）
+    INTERNAL_TOKEN: str = os.getenv("INTERNAL_TOKEN", "dev-internal-token-2026")
 
 
 settings = Settings()

@@ -71,7 +71,7 @@ class EdgeAIMCPServer:
             ),
             Tool(
                 name="rag_search",
-                description="Search the medical knowledge vector database (ChromaDB + BGE embeddings + Reranker) for relevant medical literature.",
+                description="Search the medical knowledge vector database (pgvector + BGE embeddings + Reranker) for relevant medical literature.",
                 inputSchema={
                     "type": "object",
                     "properties": {

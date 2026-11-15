@@ -53,6 +53,9 @@ logs/
 .env
 .env.*
 !.env.example
+
+# ChromaDB 本地数据（已迁移 pgvector，勿再提交）
+chroma_data/
 *.local
 
 .DS_Store

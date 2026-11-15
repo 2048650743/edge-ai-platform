@@ -32,7 +32,7 @@ class EpisodicMemory:
             summary=summary,
         )
 
-        vs = get_vectorstore()
+        vs = get_vectorstore(EPISODIC_COLLECTION)
         doc = Document(
             page_content=summary,
             metadata={
@@ -45,7 +45,7 @@ class EpisodicMemory:
                 "risk_level": diagnosis_data.get("risk_level", ""),
             },
         )
-        ids = await vs.aadd_documents([doc], collection_name=EPISODIC_COLLECTION)
+        ids = await vs.aadd_documents([doc])
 
         if ids:
             await self._long_term.update_embedding_id(memory_id, ids[0])
@@ -59,7 +59,7 @@ class EpisodicMemory:
         patient_id: Optional[str] = None,
         k: int = 5,
     ) -> List[Dict[str, Any]]:
-        vs = get_vectorstore()
+        vs = get_vectorstore(EPISODIC_COLLECTION)
         filter_dict = {}
         if patient_id:
             filter_dict["patient_id"] = patient_id
@@ -68,7 +68,6 @@ class EpisodicMemory:
             query,
             k=k,
             filter=filter_dict if filter_dict else None,
-            collection_name=EPISODIC_COLLECTION,
         )
 
         episodes = []
