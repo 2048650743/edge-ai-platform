@@ -635,12 +635,17 @@ public class ApiService {
             body.addProperty("requestId", requestId);
             body.addProperty("samplingRate", samplingRate);
 
+            // 后端 stream 接口契约是 [采样点][通道]，调用方传入的是 [通道][采样点]，这里转置
             JsonArray signalArr = new JsonArray();
-            if (signal != null) {
-                for (double[] lead : signal) {
-                    JsonArray leadArr = new JsonArray();
-                    for (double v : lead) leadArr.add(v);
-                    signalArr.add(leadArr);
+            if (signal != null && signal.length > 0 && signal[0].length > 0) {
+                int channels = signal.length;
+                int samples = signal[0].length;
+                for (int i = 0; i < samples; i++) {
+                    JsonArray row = new JsonArray();
+                    for (int c = 0; c < channels; c++) {
+                        row.add(signal[c][i]);
+                    }
+                    signalArr.add(row);
                 }
             }
             body.add("signal", signalArr);

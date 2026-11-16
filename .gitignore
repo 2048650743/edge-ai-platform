@@ -41,6 +41,13 @@ target/
 logs/
 *.log
 
+# 本地服务调试输出（start-* 脚本重定向产生）
+e2e-run.err
+e2e-run.out
+
+# 本地 agent 记忆目录
+.workbuddy/
+
 # 本地上传的运行时文件（头像等）
 auth-service/uploads/
 
