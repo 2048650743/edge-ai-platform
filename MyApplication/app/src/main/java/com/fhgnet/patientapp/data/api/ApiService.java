@@ -507,40 +507,6 @@ public class ApiService {
         return request("/api/cases/analyses", "POST", body, String.class);
     }
 
-    public ApiResponse<String> simulatedDeviceUpload(String deviceId, String patientId, int samplingRate,
-                                                       String[] leadNames, double[][] signal) throws IOException {
-        JsonObject body = new JsonObject();
-        body.addProperty("patientId", patientId);
-        body.addProperty("samplingRate", samplingRate);
-
-        JsonArray leads = new JsonArray();
-        if (leadNames != null) {
-            for (String l : leadNames) leads.add(l);
-        } else {
-            leads.add("ECG-I");
-            leads.add("ECG-II");
-        }
-        body.add("leadNames", leads);
-
-        JsonArray signalArr = new JsonArray();
-        if (signal != null) {
-            for (double[] lead : signal) {
-                JsonArray leadArr = new JsonArray();
-                for (double v : lead) leadArr.add(v);
-                signalArr.add(leadArr);
-            }
-        }
-        body.add("signal", signalArr);
-
-        JsonObject meta = new JsonObject();
-        meta.addProperty("source", "MOBILE_DEVICE_UPLOAD");
-        meta.addProperty("deviceId", deviceId);
-        meta.addProperty("uploadTime", java.time.Instant.now().toString());
-        body.add("metadata", meta);
-
-        return request("/api/devices/" + deviceId + "/simulated-upload", "POST", body, String.class);
-    }
-
     // ============ Advice ============
 
     public ApiResponse<List<Advice>> getAdvicesByPatient(String patientId, int page, int size) throws IOException {
