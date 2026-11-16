@@ -78,6 +78,7 @@ const VIEWPORTS = [
   { w: 1920, h: 1080, tag: '1920' },
   { w: 1366, h: 768, tag: '1366' },
   { w: 768, h: 1024, tag: '768' },
+  { w: 390, h: 844, tag: '390' },
 ];
 
 const results = [];
