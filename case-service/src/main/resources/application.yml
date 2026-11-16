@@ -45,6 +45,14 @@ spring:
   application:
     name: case-service
   cloud:
+    # Sentinel 限流：默认关闭（当前编排中未部署 dashboard）；
+    # 需要时在 .env 设 SENTINEL_ENABLED=true 与 SENTINEL_DASHBOARD=<host:port>
+    sentinel:
+      enabled: ${SENTINEL_ENABLED:false}
+      transport:
+        dashboard: ${SENTINEL_DASHBOARD:}
+        port: ${SENTINEL_PORT:8719}
+      eager: false
     openfeign:
       client:
         config:
@@ -125,12 +133,7 @@ knife4j:
   setting:
     language: zh_cn
 
-sentinel:
-  transport:
-    dashboard: ${SENTINEL_DASHBOARD:localhost:8080}
-    port: ${SENTINEL_PORT:8719}
-  eager: true
-
 feign:
   sentinel:
-    enabled: true
+    # 与 spring.cloud.sentinel.enabled 同开关，避免 sentinel 关闭时仍装配限流链路
+    enabled: ${SENTINEL_ENABLED:false}

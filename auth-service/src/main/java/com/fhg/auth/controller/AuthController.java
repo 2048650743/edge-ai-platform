@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
+import jakarta.validation.Valid;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
@@ -33,6 +34,13 @@ public class AuthController {
     private static final Logger logger = LoggerFactory.getLogger(AuthController.class);
     private static final String TOKEN_PREFIX = "auth:token:";
     private static final String REFRESH_TOKEN_PREFIX = "auth:refresh:";
+    private static final String USER_TOKEN_SET_PREFIX = "auth:user-tokens:";
+    /** 登录失败计数：连续失败达到上限后锁定一段时间（防暴力破解） */
+    private static final String LOGIN_FAIL_PREFIX = "auth:login-fail:";
+    private static final int LOGIN_FAIL_MAX = 5;
+    private static final Duration LOGIN_LOCK_DURATION = Duration.ofMinutes(15);
+    /** user-token 集合的 TTL 取 refresh token 的最长寿命 */
+    private static final Duration USER_TOKEN_SET_TTL = Duration.ofDays(7);
 
     private final AuthenticationManager authenticationManager;
     private final SysUserMapper sysUserMapper;
@@ -55,14 +63,37 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody LoginRequest request) {
+    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
         logger.info("Login request received for user: {}", request.username());
+
+        // 防暴力破解：连续失败次数达到上限后按用户名锁定
+        String failKey = LOGIN_FAIL_PREFIX + request.username();
+        try {
+            String failCount = redisTemplate.opsForValue().get(failKey);
+            if (failCount != null && Integer.parseInt(failCount) >= LOGIN_FAIL_MAX) {
+                Long ttl = redisTemplate.getExpire(failKey);
+                long minutes = ttl == null || ttl < 0 ? LOGIN_LOCK_DURATION.toMinutes() : (ttl + 59) / 60;
+                logger.warn("Login blocked - too many failures for user: {}", request.username());
+                return ResponseEntity.status(429).body(Map.of(
+                        "message", "失败次数过多，账号已临时锁定，请 " + Math.max(minutes, 1) + " 分钟后重试"));
+            }
+        } catch (NumberFormatException ignored) {
+        }
+
         try {
             authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(request.username(), request.password())
             );
         } catch (org.springframework.security.authentication.BadCredentialsException e) {
             logger.warn("Login failed - bad credentials for user: {}", request.username());
+            try {
+                Long fails = redisTemplate.opsForValue().increment(failKey);
+                if (fails != null && fails == 1) {
+                    redisTemplate.expire(failKey, LOGIN_LOCK_DURATION);
+                }
+            } catch (Exception ex) {
+                logger.warn("Login fail counter unavailable: {}", ex.getMessage());
+            }
             return ResponseEntity.status(401).body(java.util.Map.of("message", "用户名或密码错误"));
         } catch (org.springframework.security.core.AuthenticationException e) {
             logger.warn("Login failed - authentication error for user: {}", request.username());
@@ -70,6 +101,12 @@ public class AuthController {
         } catch (Exception e) {
             logger.error("Login error for user: {}, errorType={}", request.username(), e.getClass().getSimpleName(), e);
             return ResponseEntity.status(500).body(java.util.Map.of("message", "服务暂时不可用，请稍后重试"));
+        }
+
+        // 登录成功：清空失败计数
+        try {
+            redisTemplate.delete(failKey);
+        } catch (Exception ignored) {
         }
 
         SysUserEntity user = sysUserMapper.selectOne(
@@ -107,6 +144,8 @@ public class AuthController {
                 user.getUsername(),
                 Duration.ofDays(7)
         );
+        // 登记到用户 token 集合：revokeAllTokensByUsername（改密/封禁）依赖此集合撤销全部会话
+        trackUserToken(user.getUsername(), jwtToken, refreshToken);
 
         return ResponseEntity.ok(new LoginResponse(
                 jwtToken,
@@ -176,6 +215,8 @@ public class AuthController {
                 user.getUsername(),
                 Duration.ofMillis(jwtUtils.getExpirationMs())
         );
+        // 刷新后同样登记，保证撤销集合覆盖当前会话
+        trackUserToken(user.getUsername(), jwtToken, newRefreshToken);
 
         return ResponseEntity.ok(new LoginResponse(
                 jwtToken,
@@ -325,12 +366,28 @@ public class AuthController {
             if (authHeader != null && authHeader.startsWith("Bearer ")) {
                 String token = authHeader.substring(7);
                 redisTemplate.delete(TOKEN_PREFIX + token);
+                // 同步从撤销集合中移除，保持集合只包含仍有效的会话
+                String username = jwtUtils.extractUsername(token);
+                if (username != null) {
+                    redisTemplate.opsForSet().remove(USER_TOKEN_SET_PREFIX + username, TOKEN_PREFIX + token);
+                }
                 logger.info("User logged out, token removed from Redis");
             }
             return ResponseEntity.ok(java.util.Map.of("message", "退出登录成功"));
         } catch (Exception e) {
             logger.error("Logout error: {}", e.getMessage(), e);
             return ResponseEntity.status(500).body(java.util.Map.of("message", "退出登录失败: " + e.getMessage()));
+        }
+    }
+
+    /** 记录用户的 access/refresh token key，供 revokeAllTokensByUsername 全量撤销 */
+    private void trackUserToken(String username, String jwtToken, String refreshToken) {
+        try {
+            String userTokenSetKey = USER_TOKEN_SET_PREFIX + username;
+            redisTemplate.opsForSet().add(userTokenSetKey, TOKEN_PREFIX + jwtToken, REFRESH_TOKEN_PREFIX + refreshToken);
+            redisTemplate.expire(userTokenSetKey, USER_TOKEN_SET_TTL);
+        } catch (Exception e) {
+            logger.warn("Failed to track user tokens for {}: {}", username, e.getMessage());
         }
     }
 

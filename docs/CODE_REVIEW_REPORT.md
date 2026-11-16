@@ -57,7 +57,17 @@
 | 仓库卫生 | `.gitignore` 移除 `*.md`/`*.ps1` 全局忽略（README 与启动脚本入库），改为精确忽略个人面试资料 | `git ls-files` 验证 |
 | 前端异常兜底 | 增加全局 `errorHandler` + `unhandledrejection` + 路由 404 兜底 | 构建通过 |
 
-### 5. 提交记录
+### 5. 数据链路与安全收尾（2026-11-16 第二轮）
+
+| 项 | 内容 | 验证 |
+|----|------|------|
+| analytics 调用链路修复 | CaseServiceClient 的 `/api/cases/risks`、`/api/cases/results` 等错误路径改为 case-service 实际存在的 `/api/case/*` 内部接口（原 404 被 catch 成空列表）；默认 URL `localhost:8081` 改为 `case-service:8081` | 编译通过 |
+| Feign 内部令牌统一 | analytics/report 新增 `FeignInternalTokenConfig`：出站自动携带 `X-Internal-Token` + 转发 `X-Tenant-Id`；修复 batch 3 收紧 `/api/auth/users/**` 后 report/analytics 的 CustomUserDetailsService 匿名查用户 401 的回归 | 编译通过 |
+| Sentinel 配置修正 | 根级 `sentinel:`（无效前缀）改为 `spring.cloud.sentinel.*`；因编排中无 dashboard，默认 `${SENTINEL_ENABLED:false}` 关闭，`feign.sentinel.enabled` 同开关 | 编译通过 |
+| token 撤销机制生效 | 登录/刷新时把 access+refresh token key 写入 `auth:user-tokens:{username}` 集合（TTL 7 天），`revokeAllTokensByUsername` 从空转变为可用；logout 同步移除集合成员 | 编译通过 |
+| 登录防暴力破解 | 连续失败 ≥5 次按用户名锁定 15 分钟（Redis 计数，429 返回剩余分钟数）；`LoginRequest` 增加 `@Valid` 校验（非空/长度） | 编译通过 |
+
+### 6. 提交记录
 
 ```
 01be859 fix(saga): 修正补偿键前缀并避免把整段心电信号写入 Redis
@@ -80,8 +90,8 @@ b165329 feat: agent-service 向量库 ChromaDB 迁移至 pgvector
 | 项 | 现状 | 风险 | 建议 |
 |----|------|------|------|
 | 租户插件 `IGNORE_TABLES` 覆盖业务表 | case-service 的 `TenantLineInnerInterceptor` 把 `ecg_case_result` 等业务表全部忽略，租户隔离实际靠手写条件 | 直接去掉忽略可能导致没有 `tenant_id` 的表 SQL 报错 | 先全量 `docker compose up` 起环境，逐表核对字段后再开；配套集成测试 |
-| Auth 服务 token 撤销机制 | `revokeAllTokensByUsername` 依赖 `auth:user-tokens:{username}` 集合，登录时从未写入 → 撤销空转 | 改密后旧 token 仍可用 24h | 登录时 `SADD` 并设过期，或引入 `tokenVersion` 声明 |
-| 登录暴力破解防护 | 无失败计数/锁定/验证码、`LoginRequest` 无校验注解 | 撞库零成本 | Redis 计数 + 网关限流 + `@Valid` |
+| Auth 服务 token 撤销机制 | ✅ 已修复（见一、5） | — | — |
+| 登录暴力破解防护 | ✅ 已修复（见一、5） | — | — |
 
 ### 🟡 大工程，建议答辩前视时间安排
 
@@ -90,8 +100,8 @@ b165329 feat: agent-service 向量库 ChromaDB 迁移至 pgvector
 | 前端 Dashboard 巨型组件 | `Dashboard/index.vue` 1324 行，全仓约 200 处 `any`，`getEcgHistory()` 在 7 个视图重复实现 | 拆 `SignalPanel/ChartPanel/AgentPanel/ReviewPanel` + `useEcgDashboard()` 组合式函数；历史加载收敛到 store |
 | 前端权限只在前端判断 | 路由守卫读 localStorage 的 `permissions`，改本地存储即可进 `/admin/access` | 进入敏感页前调 `/api/auth/me` 以后端为准 |
 | 全链路集成测试 | 仅有 agent-service 单测（6 个），Java 服务 0 测试，无 e2e | 至少补：令牌中间件 401、signal 契约、Saga 补偿、幂等并发 |
-| Sentinel 配置 | case-service 的 `sentinel:` 前缀写错（应为 `spring.cloud.sentinel.*`），控制台连不上 | 修正前缀 + 其他服务补依赖与规则 |
-| analytics 调用链路 | Feign 调的 `/api/cases/alerts`、`/risks`、`/results` 与 case-service 实际路径不一致，且未带鉴权 | 统一内部 API 前缀并透传内部令牌 |
+| Sentinel 配置 | ✅ 已修复（见一、5） |
+| analytics 调用链路 | ✅ 已修复（见一、5） |
 | 模型文件治理 | `best_model.pth`（10MB）直接入库无 LFS；Android 依赖的 `assets/*.dat` 被 ignore | 模型走 LFS/对象存储；Android 演示数据入库或提供拉取脚本 |
 
 ### 🟢 可选优化
