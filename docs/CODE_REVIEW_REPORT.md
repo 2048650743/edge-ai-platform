@@ -162,7 +162,7 @@ b165329 feat: agent-service 向量库 ChromaDB 迁移至 pgvector
 - 中间件 8/8 healthy；admin / doctor 登录正常（JWT + 角色 + 租户）
 - seed 数据：中文姓名正确；history / alerts / trends / clusters / models-stats 全部有数据
 - 真实诊断全链路：合成 ECG（1500 点×2 导联）→ 网关 → case-service → ai-inference(mortis-main)
-  判 V / 室性心动过速，置信度 0.998，耗时 139ms；PG 结果落库、Mongo 信号可回读
+  判 V / 室性异位搏动（室性早搏），置信度 0.998，耗时 139ms；PG 结果落库、Mongo 信号可回读
 - agent-service 直连 /health：llm_connected=true，rag_ready=true
 
 ## 六、2026-11-16 第三轮：演示保障与链路修复
@@ -278,3 +278,92 @@ S8a-S8e 五个功能页    OK      API 4xx/5xx 0 / pageerror 0
 98b2315 fix(case): 内部调用缺失租户头时按 GLOBAL 处理，修复 agent 查询患者 500
 851a337 fix(case,web): 患者编号判定改为形态正则，修复演示编号被当作姓名解析
 ```
+
+---
+
+## 九、2026-11-16 第六轮：全页面 UI 审计与诊断术语纠正
+
+### 9.1 起因
+
+第五轮的 E2E 只验了「演示流程跑得通」，页面覆盖 9/14，且逐页断言仅判「文字长度 > 80 且无『加载失败』」，不足以回答「显示、请求、排版有没有问题」。本轮补两套独立的浏览器端验收。
+
+### 9.2 新增脚本
+
+| 脚本 | 作用 | 规模 |
+|------|------|------|
+| `scripts/ui-audit.mjs` | 全路由渲染审计，14 个页面 × 3 种视口 | 37 组页面检查 |
+| `scripts/ui-controls.mjs` | 导出各页可交互控件清单，用于设计交互用例 | — |
+| `scripts/ui-interact.mjs` | 逐页真实点击，验证请求链路 | 30 个用例 |
+
+运行方式（Playwright 装在 `D:\e2e-tmp`，不污染项目依赖）：
+
+```powershell
+$env:NODE_PATH="D:\e2e-tmp\node_modules"
+node scripts/ui-audit.mjs
+node scripts/ui-interact.mjs
+```
+
+### 9.3 渲染审计检查项
+
+不只是"页面有字"，逐项程序化判定：
+
+1. 路由守卫是否放行（doctor 账号 11 页、admin 账号权限管理页、未登录页 2 页）
+2. `document.title` 与路由 meta 是否一致
+3. 横向溢出：`scrollWidth - clientWidth > 2px` 即失败
+4. 元素越出视口右边界（排除被 `overflow:hidden` 祖先裁剪的、排除 `position:fixed` 浮层）
+5. **文字压盖**：用 `Range.getClientRects()` 取真实文字矩形两两比对，交叠面积超过较小者 42% 判为压盖（按 DOM 盒子比对会产生大量误报，故不用）
+6. 文案中出现 `undefined` / `NaN` / `[object Object]` / `Invalid Date`
+7. 裂图（`img.complete && naturalWidth === 0`）
+8. 可点元素尺寸 < 8×8（实际点不到）
+9. 主内容区文字量下限（白屏检测）
+10. 该页产生的 `/api` 请求：HTTP 4xx/5xx，以及 **HTTP 200 但业务 `code != 200`**
+11. `console.error` 与未捕获异常
+
+### 9.4 修掉的问题
+
+| 问题 | 定位 | 根因 | 修复 |
+|------|------|------|------|
+| 768px 宽下所有页面横向溢出 10px | `web-app/src/layout/MainLayout.vue` | 顶部导航用 `md:flex`、底部标签栏用 `md:hidden`，768px 恰好命中 `md` 断点 → 10 个导航项挤进 768px，把右侧头像顶出视口 | 断点统一提到 `lg`（1024）；`nav-shell` 补 `min-w-0 overflow-x-auto` 兜底；logo 文字加 `truncate`，右侧头像容器 `flex-shrink-0` |
+| 登录页 404 请求 | `web-app/index.html` | 未声明 favicon，浏览器自动请求 `/favicon.ico` | 内联 SVG data-URI 心电图标 + `theme-color` |
+| 诊断标签中英混杂 | `web-app/src/utils/diagnosis.ts`<br>`case-service/.../DiagnosisLabelUtil.java` | 映射表只收录 `Supraventricular Tachycardia` 等旧命名，而实际数据是 `Supraventricular Ectopic`，未命中即原样返回英文；只有恰好等于 `Normal` 的才被翻成「正常」 | 建立统一映射，兼容新旧两套英文命名与中文自反，子串兜底取最长命中 |
+| **诊断术语错误** | 同上 + `ai-inference-service/app/model_adapter.py` + 安卓 `DiagnosisUtils.java` | 把 S/V 写成「室上性心动过速 / 室性心动过速」。本系统做的是 AAMI **心搏级**五分类，S/V 指异位搏动（早搏），不是心动过速诊断 | 全链路改为「室上性早搏 / 室性早搏 / 融合搏动 / 无法判定」；推理服务输出改为 `Supraventricular Ectopic` / `Ventricular Ectopic`；演示讲稿同步改成「心搏级分类，最终诊断由医生复核」的准确口径 |
+
+术语修正同时覆盖 `History` 筛选下拉、`Dashboard` 医生纠正下拉、趋势分析分组名（后端用中文 label 分组）——这三处原本各自硬编码，现在统一引用 `DIAGNOSIS_CLASS_OPTIONS` / `getDiagnosisLabelByClass`。
+
+### 9.5 交互用例（30/30 通过）
+
+| 页面 | 用例 |
+|------|------|
+| 历史诊断 | 关键词搜索（校验请求带 `patientId`、结果不混入他人）、重置筛选、疾病分类筛选、翻页、查看病例详情 |
+| 置信度分析 | 选患者查询、切「分组分布」、切「风险结构」、刷新 |
+| 风险告警 | 关键词搜索、拖动风险阈值、翻页、查看关联病例 |
+| 患者档案 | 模糊搜索、展开全部记录、查看详情、切换每页条数 |
+| 建议管理 | 查询患者建议、**空表单校验（断言不发出 POST）**、下拉选患者回填 |
+| 随访计划 | 查询、**空表单校验** |
+| 个人资料 | 原值保存资料（幂等，断言显示名未被改动）、重新加载 |
+| 患者记忆 | 加载记忆（1029 字）、语义检索（1784 字，走 RAG + LLM） |
+| 任务看板 | 筛选、展开条目 |
+| 患者自测 | 搜索、类型筛选 |
+
+写操作（下发建议、创建随访、改密码）只验证前端校验拦截，不真正落库，避免污染演示数据。
+
+### 9.6 验证结果
+
+```
+ui-audit.mjs     37 组页面×视口检查，问题 0
+ui-interact.mjs  30 个交互用例，失败 0
+e2e-demo-check   18 项断言全过，26 次接口调用 4xx/5xx=0，console.error=0
+vite build       构建成功
+```
+
+推理结果落库实测（`ecg_case_result` 最新一条）：`PT-DEMO-001 / V / Ventricular Ectopic / HIGH / 0.999`，与页面显示一致。
+
+### 9.7 记录但未处理
+
+| 现象 | 说明 |
+|------|------|
+| 1920px 下主内容区两侧留白较宽 | 布局用 `max-w-7xl`（1280px）居中，超宽屏两侧各留约 320px。属于常见后台布局取舍，非缺陷 |
+| 8.2 记录的 favicon 404 | 本轮已修（见 9.4） |
+| 知识图谱中仍保留 `Ventricular Tachycardia` 节点 | `agent-service/app/graph/medical_data.py` 是**疾病知识图谱**（VT 是真实心律失常病种，与心搏级分类不冲突），不应改 |
+| `demo-vt.dat` 素材本身是室速片段 | 来源是 MIT-BIH 恶性室性异位搏动库，判 V 类（室性异位搏动）正确；讲稿已改为"心搏级分类"口径 |
+

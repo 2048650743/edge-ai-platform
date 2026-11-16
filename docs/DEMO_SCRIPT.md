@@ -157,10 +157,10 @@ $t = (Invoke-RestMethod http://localhost:8080/api/auth/login -Method Post -Conte
 **预期**
 - 解析成功提示："记录加载成功：demo-vt（1280 点, 128Hz）"
 - 波形：宽大畸形的快速心室波（室速形态），R 波数量与均值 RR 有值
-- 推理结果：**V / Ventricular Tachycardia，置信度 0.999，风险 HIGH，时延 ~50ms**
+- 推理结果：**V / Ventricular Ectopic（室性早搏），置信度 0.999，风险 HIGH，时延 ~50ms**
 
 **话术**
-> "这是 MIT-BIH 真实室速片段。系统先解析 format 212 心电格式，前端做 R 波检测、RR 统计、窗口分段；推理走 case 服务 → ai-inference（1D-CNN 模型），50 毫秒判出室性心动过速，置信度 99.9%。推理结果落 PostgreSQL，原始信号进 MongoDB，请求全链路带 trace。"
+> "这段来自 MIT-BIH 恶性室性异位搏动库，本身是一段室速发作。系统先解析 format 212 心电格式，前端做 R 波检测、RR 统计、窗口分段；推理走 case 服务 → ai-inference（1D-CNN 模型），50 毫秒判出 V 类——按 AAMI 五分类是「室性异位搏动」，置信度 99.9%，风险等级 HIGH。这里是**心搏级分类**，不是直接下心律失常诊断结论，最终诊断由医生复核确认。推理结果落 PostgreSQL，原始信号进 MongoDB，请求全链路带 trace。"
 
 **失败应对**
 - 「解析记录」无反应/报错：确认选的是 `demo-vt.dat`（不是 .hea）；刷新页面重来
@@ -265,6 +265,26 @@ node scripts/e2e-demo-check.mjs
 覆盖 18 项断言：登录跳转、导航渲染、患者档案（张伟/王芳/李强）、历史诊断、患者加载（编号不被改写）、
 记录组解析（128Hz + 波形 canvas）、推理按钮可用、推理结果等级、Agent 入口、Agent 进度 100%、Agent 有结论文本、
 任务看板/置信度分析/风险告警/建议管理/随访计划五个页面无异常，以及全程 API 无 4xx/5xx、无 pageerror。
+
+### 3.2 全页面渲染审计与交互回归（答辩前各跑一次）
+
+上面那个脚本验的是「演示流程跑得通」。这两个验的是「每个页面本身没问题」：
+
+```powershell
+$env:NODE_PATH="D:\e2e-tmp\node_modules"   # 换成你装 playwright 的目录
+node scripts/ui-audit.mjs        # 14 个页面 × 3 种视口，查排版/请求/控制台
+node scripts/ui-interact.mjs     # 30 个交互用例，逐个点按钮验请求链路
+```
+
+`ui-audit.mjs` 逐页检查 11 项：路由守卫、标题、横向溢出、元素越界、文字压盖（用真实文字矩形比对）、
+`undefined/NaN/[object Object]` 脏文案、裂图、过小可点元素、白屏、接口 4xx/5xx（含 HTTP 200 但业务码非 200）、
+console 报错。输出 `%TEMP%\edge-ui-audit\*.png` 与 `ui-audit.json`。
+
+`ui-interact.mjs` 覆盖搜索、筛选、翻页、切页签、展开详情、空表单校验、原值保存等 30 个用例，
+**只做只读交互**，不会改动演示数据。输出 `ui-interact.json`。
+
+两个脚本都要求最后一行 `问题 0` / `失败 0`。
+
 
 **注意**：脚本会真实跑一次推理 + 一次 Agent 会诊，因此会新增 1 条病例。验收完清理：
 
