@@ -41,9 +41,8 @@ spring:
             allowCredentials: true
       default-filters:
         - PreserveHostHeader
-        # 安全：剥离外部请求伪造的租户/内部令牌头，仅允许网关自身注入
-        - RemoveRequestHeader=X-Tenant-Id
-        - RemoveRequestHeader=X-Internal-Token
+        # 安全：剥离外部请求伪造的租户 / 内部令牌头，由 TrustedHeaderFilter 统一处理
+        # （该过滤器同时负责向 /api/agent/**、/ws/agent/** 注入可信内部令牌）
       routes:
         - id: auth-service-route
           uri: lb://auth-service
@@ -119,12 +118,10 @@ spring:
             - Path=/api/agent/**
           filters:
             - RewritePath=/api/agent/(?<segment>.*), /v1/$\{segment}
-            # agent-service 校验内部令牌（default-filters 已剥离外部伪造值，此处注入可信值）
-            - SetRequestHeader=X-Internal-Token, ${INTERNAL_TOKEN}
+            # 内部令牌由 TrustedHeaderFilter 统一注入（不再用 SetRequestHeader，避免与默认过滤器顺序冲突）
         - id: agent-service-ws-route
           uri: lb:ws://agent-service
           predicates:
             - Path=/ws/agent/**
           filters:
-            # 与 HTTP 路由一致：agent-service 的 WS 握手同样校验内部令牌
-            - SetRequestHeader=X-Internal-Token, ${INTERNAL_TOKEN}
+            # 与 HTTP 路由一致：WS 握手同样由 TrustedHeaderFilter 注入内部令牌
