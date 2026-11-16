@@ -196,3 +196,40 @@ c1b6744 fix(observability): 修复 Jaeger 持久化目录权限并在本机模�
 04561c7 fix(case): 租户插件忽略表收口，异步受理补写 signal_hash
 35359e5 docs(demo): 新增答辩演示手册与演示样例，同步整改报告
 ```
+
+---
+
+## 七、2026-11-16 第四轮：后端全端点巡检
+
+巡检范围：网关 17 条路由对应的全部可访问端点（病例/患者/设备/采集/建议/反馈/随访/诊断/工作清单/复核），
+逐条实测状态码与耗时。此轮为"接口层全覆盖"，用于补齐前三轮按链路验证留下的盲区。
+
+### 7.1 本轮修复
+
+| 项 | 内容 | 根因 | 验证 |
+|----|------|------|------|
+| 复核接口恒 403 | 新增 `review.config.FeignConfig`，服务间调用注入 `X-Internal-Token` | review-service 缺少 case-service 已有的 Feign `RequestInterceptor`，认证阶段调用 `/api/auth/users/username/{name}` 未带内部令牌被拒（403）→ `JwtAuthenticationFilter` 捕获异常 → SecurityContext 为空 → 全部 `/api/reviews/**` 对 doctor 与 admin 均 403 | 单条 403→404（该病例无复核记录，语义正确）；`/api/reviews/batch?requestIds=...` 403→200 且返回 `{requestId: reviewed}` 映射（History 页依赖） |
+
+### 7.2 核查为非缺陷（未改动，避免过度工程）
+
+| 现象 | 结论 |
+|------|------|
+| `GET /api/collections/patient/{id}` 对医生 403 "Cannot view other patient's collections" | 设计如此：该方法按 JWT 内 `patientId` 校验，端点归属患者端；前端医生侧不使用该接口 |
+| `GET /api/patients/{不存在的ID}` 返回 200 并创建默认患者 | `getOrCreatePatient` 的显式设计（注释明示），上传新患者 ID 的建流程依赖该行为 |
+| `GET /api/cases/{不存在ID}/report` 返回 404 `{"error":"Case not found"}` | 正确语义 |
+| `GET /api/reviews/{requestId}` 单条 404 且 body 为空 | 无复核记录时返回 404；前端 Dashboard 对该函数只有 import、无调用（死导入），History 走 batch，无实际影响 |
+
+### 7.3 记录但未处理（架构瑕疵，不影响演示）
+
+- **report-service 孤例**：与 case-service 重复实现 `/{requestId}/report|signal|explain` 三个端点；网关
+  `case-service-report-route` / `case-service-detail-route` 全部指向 case-service，report-service 虽注册进
+  Nacos（7 个实例健康）但没有任何路由入口。功能由 case-service 完整提供，演示无影响；彻底处理需删除服务并
+  同步 compose/compose.dev/README，答辩前风险大于收益，故保留。
+- **未匹配子路径返回 500**：`case-service` 对不存在的 `/{id}` 子路径（如 `GET /api/patents`）抛出
+  `NoResourceFoundException` 被兜底成 500 而非 404。前端不依赖该行为，未改动。
+
+### 7.4 本轮提交记录
+
+```
+5c8fb1e fix(review): 补充 Feign 内部令牌拦截器，修复复核接口恒 403
+```
