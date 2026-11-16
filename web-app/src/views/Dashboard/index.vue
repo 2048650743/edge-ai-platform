@@ -199,9 +199,13 @@ function selectCandidate(candidate: { patientId: string; realName: string }) {
   handleLoadPatient()
 }
 
-/** 判断输入是否为患者编号（PHOSP- / PGLOB- / P- 开头） */
+/**
+ * 判断输入是否为患者编号而非姓名。
+ * 编号形态：字母开头 + 连字符分段（PHOSP-1 / PGLOB-123 / P-1 / PT-DEMO-001），中文姓名不会命中。
+ * 原先用固定前缀黑名单（PHOSP-/PGLOB-/P-），演示编号 PT-DEMO-001 会被误判成姓名并解析到其他患者。
+ */
 function isPatientId(input: string): boolean {
-  return /^(PHOSP-|PGLOB-|P-)/i.test(input.trim())
+  return /^[A-Za-z][A-Za-z0-9]*-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(input.trim())
 }
 
 onUnmounted(() => {

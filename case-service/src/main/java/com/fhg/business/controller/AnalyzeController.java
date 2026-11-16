@@ -35,11 +35,16 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api/cases")
 public class AnalyzeController {
     private static final Logger logger = LoggerFactory.getLogger(AnalyzeController.class);
+
+    /** 患者编号形态：字母开头 + 连字符分段（PHOSP-1 / PGLOB-123 / P-1 / PT-DEMO-001），中文姓名不匹配 */
+    private static final Pattern PATIENT_ID_PATTERN =
+            Pattern.compile("^[A-Za-z][A-Za-z0-9]*-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$");
 
     private final CaseResultService caseResultService;
     private final CaseSignalService caseSignalService;
@@ -95,9 +100,10 @@ public class AnalyzeController {
     private AnalyzeRequest enrichRequest(AnalyzeRequest request, String currentUser) {
         String patientId = request.patientId();
 
-        // 如果 patientId 不为空且不是已生成的ID格式（如 PHOSP-/P-），按姓名解析
+        // 患者编号形态：字母开头 + 连字符分段（PHOSP-1 / PGLOB-123 / P-1 / PT-DEMO-001）。
+        // 原先用固定前缀黑名单，演示编号 PT-DEMO-001 会被当成姓名解析到别的患者，导致本次结果不挂在 PT-DEMO-001 名下。
         if (patientId != null && !patientId.isBlank()
-                && !patientId.startsWith("PHOSP-") && !patientId.startsWith("PGLOB-") && !patientId.startsWith("P-")) {
+                && !PATIENT_ID_PATTERN.matcher(patientId.trim()).matches()) {
             try {
                 Map<String, Object> result = authServiceClient.resolvePatient(Map.of("realName", patientId));
                 if (result != null) {
