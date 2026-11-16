@@ -133,3 +133,33 @@ b165329 feat: agent-service 向量库 ChromaDB 迁移至 pgvector
 - 前端：`npm run build` 成功
 - 编排：`docker compose config -q`（全栈 + infra）通过
 - pgvector 冒烟：写入 / 相似检索 / metadata 过滤 / 带分检索 / 计数 全部通过（infra postgres 5433）
+
+---
+
+## 五、2026-11-16 开发模式改造与全链路验证
+
+背景：交付形态调整为“本人现场演示”（老师不自行部署），日常开发改为
+“中间件容器化 + 业务服务本机运行”，全量 compose 保留为发布/彩排路径。
+
+新增：
+- `docker-compose.dev.yml`：8 个中间件（容器名/端口/数据卷与全量版一致，可互换）
+- `scripts/dev-up.ps1` / `dev-down.ps1` / `load-env.ps1`：一键起停本机服务，自动注入 .env
+- `docker/seed-demo.sql` + `scripts/seed-demo.ps1`：3 患者 + 36 条病例结果（幂等可重复执行）
+
+修复（本机模式暴露的存量 bug，全量模式下同样存在）：
+- **report-service `application.yml` 重复 `app:` 键**——YAML 解析即失败，服务从未成功启动过
+- 5 个服务 `application-dev.yml` 的 Redis 端口过期（16379 → 6380）
+- analytics / report / review 的 dev 配置缺 Feign 直连地址覆盖——本地解析不了容器主机名，
+  权限查询失败被 catch 吞掉 → trends / clusters / models 全部 403
+- seed 脚本中文乱码（PowerShell 管道 GBK 编码 → 改用 docker cp + psql -f）
+- ai-inference venv 重建后缺 `pkg_resources`（opentelemetry 0.45b0 依赖，setuptools 82 起移除）
+  → requirements 锁定 `setuptools<82`
+- agent-service 配置默认 Redis 端口同步为 6380
+- agent-service Dockerfile apt 步骤加重试（构建时 debian CDN 502）
+
+验证记录（本机模式，9/9 服务就绪）：
+- 中间件 8/8 healthy；admin / doctor 登录正常（JWT + 角色 + 租户）
+- seed 数据：中文姓名正确；history / alerts / trends / clusters / models-stats 全部有数据
+- 真实诊断全链路：合成 ECG（1500 点×2 导联）→ 网关 → case-service → ai-inference(mortis-main)
+  判 V / 室性心动过速，置信度 0.998，耗时 139ms；PG 结果落库、Mongo 信号可回读
+- agent-service 直连 /health：llm_connected=true，rag_ready=true

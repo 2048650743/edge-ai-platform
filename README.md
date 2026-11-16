@@ -177,6 +177,17 @@ docker compose up -d --build
 
 > ⚠️ 演示账号由 `auth-service` 的 `schema.sql` 初始化，**仅用于演示环境**。部署到公网前请修改密码与 `JWT_SECRET`。
 
+### 演示数据（可选）
+
+想让病例列表 / 趋势 / 告警页面开箱就有数据，可在启动后执行一次幂等的种子脚本（可重复执行）：
+
+```bash
+powershell -File scripts/seed-demo.ps1
+# 等价于：docker exec -i fhg-postgres psql -U fhg -d fhgnet_case -v ON_ERROR_STOP=1 -f - < docker/seed-demo.sql
+```
+
+会注入 3 位演示患者（HOSPITAL-001 租户）和最近 12 天的病例结果；波形详情需跑一次真实诊断后查看。
+
 ### 停止 / 清理
 
 ```bash
@@ -224,20 +235,31 @@ docker compose down -v       # 删除容器与数据（谨慎）
 
 ## 本地开发模式
 
-除了全量容器部署，也支持"基础设施容器 + 服务本机运行"的调试模式：
+推荐开发期使用"中间件容器化 + 业务服务本机运行"：改代码即时生效，无需重建镜像。
 
-```bash
-# 只起基础设施
-docker compose -f docker-compose.infra.yml up -d
+```powershell
+# 1. 起中间件（8 个：Nacos/Postgres/Redis/Mongo/RabbitMQ/Neo4j/Jaeger/OTel）
+docker compose -f docker-compose.dev.yml up -d
 
-# agent-service（uv）
-cd agent-service && uv sync && uv run uvicorn app.main:app --port 18001
+# 2. 一键启动全部业务服务（每个服务一个独立窗口，自动从 .env 注入密钥）
+powershell -File scripts/dev-up.ps1
 
-# web-app（pnpm/npm）
-cd web-app && npm install && npm run dev
+# 可选参数：-SkipPython / -SkipJava / -SkipFrontend
+# 停止：scripts/dev-down.ps1（加 -StopMiddleware 同时停中间件）
 ```
 
-> 端口说明：本机模式与容器模式的端口映射不同，以上表为准；`application-dev.yml` 里有本地数据库地址。
+| 服务 | 本机端口 |
+|---|---|
+| web-app（Vite） | 3000 |
+| api-gateway | 8080 |
+| case / auth / review / analytics / report | 8081 / 8082 / 8083 / 8084 / 8085 |
+| ai-inference / agent-service | 8000 / 8001 |
+| Nacos / Postgres / Redis / Mongo / RabbitMQ | 8848 / 5433 / 6380 / 27017 / 5672 |
+
+首次运行前需要本机具备 JDK 21、Maven、Node 18+、uv；两个 Python 服务的 `.venv` 用
+`uv pip install -r requirements.txt` 装好依赖。各服务 `application-dev.yml` 已把中间件地址
+指向 localhost。注意：`docker-compose.dev.yml` 与全量 `docker-compose.yml` 容器名/端口/数据卷一致，
+两套环境不要同时启动。
 
 ## 常见问题
 

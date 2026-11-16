@@ -12,4 +12,9 @@ spring:
   data:
     redis:
       host: localhost
-      port: 16379
+      port: 6380
+
+# Feign 直连地址（容器内默认值 auth-service 本地无法解析）
+auth:
+  service:
+    url: http://localhost:8082

@@ -1,0 +1,141 @@
+# ============================================================
+# 开发模式：只启动中间件，业务服务本地运行（mvn spring-boot:run / npm run dev）
+# 与 docker-compose.yml 的区别：不含任何业务服务，不含 build 段
+# 容器名、端口映射、数据卷与全量版完全一致，两边可互换共用同一份数据
+#
+# 用法：
+#   启动   docker compose -f docker-compose.dev.yml up -d
+#   停止   docker compose -f docker-compose.dev.yml down
+#   注意：与全量 compose 不要同时 up（会端口冲突）；切换前先 down 当前那套
+# ============================================================
+services:
+  # OpenTelemetry Collector - receives traces from all services
+  otel-collector:
+    image: ${OTEL_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:0.96.0}
+    container_name: fhg-otel-collector
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./docker/otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
+    ports:
+      - "4317:4317"   # OTLP gRPC receiver
+      - "4318:4318"   # OTLP HTTP receiver
+    depends_on:
+      - jaeger
+
+  # Jaeger - distributed tracing UI and storage
+  jaeger:
+    image: ${JAEGER_IMAGE:-jaegertracing/all-in-one:1.54}
+    container_name: fhg-jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+      # 持久化到 badger（volume jaeger_data），避免重启丢 trace
+      SPAN_STORAGE_TYPE: badger
+      BADGER_EPHEMERAL: "false"
+      BADGER_DIRECTORY_VALUE: /badger/data
+      BADGER_DIRECTORY_KEY: /badger/key
+    ports:
+      - "16686:16686"  # Jaeger UI
+      - "14250:14250"  # gRPC for model.proto
+    volumes:
+      - jaeger_data:/badger
+
+  nacos:
+    image: ${NACOS_IMAGE:-nacos/nacos-server:v2.4.3}
+    container_name: fhg-nacos
+    environment:
+      MODE: standalone
+      NACOS_AUTH_ENABLE: "false"
+    ports:
+      - "8848:8848"
+      - "9848:9848"
+      - "9849:9849"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8848/nacos/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres:
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg16}
+    container_name: fhg-postgres
+    environment:
+      POSTGRES_USER: fhg
+      POSTGRES_PASSWORD: fhg123
+      POSTGRES_INITDB_ARGS: "-c client_encoding=UTF8"
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./docker/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fhg"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: ${REDIS_IMAGE:-redis:7}
+    container_name: fhg-redis
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports:
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mongodb:
+    image: ${MONGO_IMAGE:-mongo:7}
+    container_name: fhg-mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: fhg
+      MONGO_INITDB_ROOT_PASSWORD: fhg123
+      MONGO_INITDB_DATABASE: fhgnet
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: ${RABBITMQ_IMAGE:-rabbitmq:3.13-management}
+    container_name: fhg-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  neo4j:
+    image: ${NEO4J_IMAGE:-neo4j:5}
+    container_name: fhg-neo4j
+    environment:
+      NEO4J_AUTH: neo4j/password123
+      NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_server_memory_pagecache_size: 256M
+      NEO4J_server_memory_heap_initial__size: 512M
+      NEO4J_server_memory_heap_max__size: 512M
+    ports:
+      - "7566:7474"
+      - "8747:7687"
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "password123", "RETURN 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pg_data:
+  mongo_data:
+  neo4j_data:
+  jaeger_data:

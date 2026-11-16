@@ -26,7 +26,7 @@ class Settings:
     RAG_TOP_K: int = 5
     RERANK_TOP_K: int = 3
 
-    REDIS_URL: str = "redis://localhost:16379/0"
+    REDIS_URL: str = "redis://localhost:6380/0"
     MEMORY_SHORT_TERM_WINDOW: int = 10
     MEMORY_LONG_TERM_TTL: int = 86400
 

@@ -19,7 +19,7 @@ spring:
   data:
     redis:
       host: localhost
-      port: 16379
+      port: 6380
     mongodb:
       uri: mongodb://fhg:fhg123@localhost:27017/fhgnet?authSource=admin
   rabbitmq:
