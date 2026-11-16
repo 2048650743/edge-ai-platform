@@ -55,21 +55,11 @@ public class ApiService {
     private final OkHttpClient httpClient;
     private final AuthManager authManager;
 
-    private UnauthorizedCallback unauthorizedCallback;
-
-    public interface UnauthorizedCallback {
-        void onUnauthorized();
-    }
-
     public ApiService(Context context, Gson gson, OkHttpClient httpClient, AuthManager authManager) {
         this.context = context.getApplicationContext();
         this.gson = gson;
         this.httpClient = httpClient;
         this.authManager = authManager;
-    }
-
-    public void setUnauthorizedCallback(UnauthorizedCallback callback) {
-        this.unauthorizedCallback = callback;
     }
 
     private String getBaseUrl() {
@@ -136,7 +126,6 @@ public class ApiService {
                 }
             } else {
                 String msg401 = extractMessage(raw401, "登录已过期，请重新登录");
-                if (unauthorizedCallback != null) unauthorizedCallback.onUnauthorized();
                 throw new IOException(msg401);
             }
         }
@@ -246,7 +235,6 @@ public class ApiService {
                 }
             } else {
                 String msg401 = extractMessage(raw401, "登录已过期，请重新登录");
-                if (unauthorizedCallback != null) unauthorizedCallback.onUnauthorized();
                 throw new IOException(msg401);
             }
         }
@@ -375,7 +363,6 @@ public class ApiService {
 
         if (response.code() == 401 || response.code() == 403) {
             String msg401 = extractMessage(rawText, "登录已过期，请重新登录");
-            if (unauthorizedCallback != null) unauthorizedCallback.onUnauthorized();
             throw new IOException(msg401);
         }
 
@@ -399,10 +386,6 @@ public class ApiService {
     }
 
     // ============ Devices ============
-
-    public ApiResponse<List<Device>> getDevices(int page, int size) throws IOException {
-        return requestList("/api/devices?page=" + page + "&size=" + size, "GET", null, Device.class);
-    }
 
     public ApiResponse<List<Device>> getDevicesByPatient(String patientId) throws IOException {
         if (TextUtils.isEmpty(patientId)) {
@@ -438,20 +421,6 @@ public class ApiService {
 
     public ApiResponse<List<Case>> getDeviceHistory(String deviceId, int limit, int offset) throws IOException {
         return requestList("/api/devices/" + deviceId + "/history?limit=" + limit + "&offset=" + offset,
-                "GET", null, Case.class);
-    }
-
-    // ============ Collections ============
-
-    public ApiResponse<String> startCollection(String deviceId, String patientId) throws IOException {
-        JsonObject body = new JsonObject();
-        body.addProperty("deviceId", deviceId);
-        body.addProperty("patientId", patientId);
-        return request("/api/collections/start", "POST", body, String.class);
-    }
-
-    public ApiResponse<List<Case>> getCollections(String patientId, int page, int size) throws IOException {
-        return requestList("/api/collections/patient/" + patientId + "?page=" + page + "&size=" + size,
                 "GET", null, Case.class);
     }
 
@@ -518,19 +487,6 @@ public class ApiService {
         return request("/api/advice/" + adviceId + "/ack", "POST", null, Advice.class);
     }
 
-    public ApiResponse<String> submitFeedback(String adviceId, String status, String notes) throws IOException {
-        JsonObject body = new JsonObject();
-        body.addProperty("adviceId", adviceId);
-        String mapped = status.toUpperCase();
-        body.addProperty("status", mapped);
-        if (notes != null) body.addProperty("reason", notes);
-        return request("/api/feedback", "POST", body, String.class);
-    }
-
-    public ApiResponse<List<Advice>> getAdvicesByCase(String caseId) throws IOException {
-        return requestList("/api/feedback/case/" + caseId, "GET", null, Advice.class);
-    }
-
     // ============ Followup ============
 
     public ApiResponse<List<FollowupPlan>> getFollowupsByPatient(String patientId, int page, int size) throws IOException {
@@ -557,28 +513,6 @@ public class ApiService {
 
     public ApiResponse<DiagnosisRecord> getLatestDiagnosis(String caseId) throws IOException {
         return request("/api/diagnosis/" + caseId + "/latest", "GET", null, DiagnosisRecord.class);
-    }
-
-    public ApiResponse<List<DiagnosisRecord>> getDiagnosisRecords(String caseId) throws IOException {
-        return requestList("/api/diagnosis/" + caseId, "GET", null, DiagnosisRecord.class);
-    }
-
-    // ============ Report ============
-
-    public byte[] getCaseReport(String caseId, String format) throws IOException {
-        String url = getBaseUrl() + "/api/cases/" + caseId + "/report?format=" + format;
-        Request.Builder builder = new Request.Builder().url(url).get();
-        String token = authManager.getToken();
-        if (token != null) builder.header("Authorization", "Bearer " + token);
-
-        Response response = httpClient.newCall(builder.build()).execute();
-        if (!response.isSuccessful()) {
-            throw new IOException("获取报告失败");
-        }
-        try (ResponseBody rb = response.body()) {
-            if (rb == null) throw new IOException("获取报告失败");
-            return rb.bytes();
-        }
     }
 
     // ============ Agent Diagnosis (SSE) ============
