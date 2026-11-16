@@ -103,9 +103,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
         String tenantId = request.getHeader(TENANT_HEADER);
-        if (tenantId != null && !tenantId.isBlank()) {
-            TenantContext.setTenantId(tenantId);
-        }
+        // 无租户头时按平台级视角（GLOBAL）处理：内部调用由内部令牌保证可信，
+        // 与 review-service 的内部调用分支保持一致。
+        // 此前留空会让 AppConfig#getTenantId() 兜底成 DEFAULT，查询落到不存在的租户、
+        // 随后触发自动建档并撞 sys_patient 唯一键，表现为 500（agent 的 query_patient_info 即此原因）。
+        TenantContext.setTenantId(tenantId == null || tenantId.isBlank() ? "GLOBAL" : tenantId);
         UsernamePasswordAuthenticationToken internalAuth = new UsernamePasswordAuthenticationToken(
                 "INTERNAL_SERVICE",
                 null,
