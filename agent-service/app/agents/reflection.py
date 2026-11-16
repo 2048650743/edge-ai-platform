@@ -9,6 +9,7 @@
 
 import json
 import logging
+import re
 from datetime import datetime
 from typing import Any, Dict, Optional
 
@@ -29,6 +30,22 @@ class ReflectionVerdict(BaseModel):
     issues: list[str] = Field(default_factory=list, description="发现的问题列表")
     feedback: str = Field(default="", description="重试的纠正反馈")
     retry_recommended: bool = Field(default=False, description="是否建议重试")
+
+
+def _coerce_verdict(raw: Any) -> ReflectionVerdict:
+    """把 json_mode 的返回（dict / JSON 字符串）解析成 ReflectionVerdict。
+
+    json_mode 下 langchain 不会自动做 Pydantic 校验，且模型偶尔会带 ```json 围栏。
+    """
+    if isinstance(raw, ReflectionVerdict):
+        return raw
+    if isinstance(raw, dict):
+        return ReflectionVerdict.model_validate(raw)
+    text = str(raw).strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
+        text = re.sub(r"\s*```$", "", text).strip()
+    return ReflectionVerdict.model_validate_json(text)
 
 
 REFLECTION_SYSTEM_PROMPT = """你是一名自我反思智能体，负责评估心电图诊断分析的质量。
@@ -76,7 +93,10 @@ async def reflection_node(state: DiagnosisState) -> dict:
 
     try:
         llm = create_llm(temperature=0.0)
-        structured_llm = llm.with_structured_output(ReflectionVerdict)
+        # DeepSeek 仅支持 response_format={"type":"json_object"}，不支持 json_schema；
+        # langchain 默认（json_schema）会让本步稳定返回 400
+        # "This response_format type is unavailable now"，故显式用 json_mode。
+        structured_llm = llm.with_structured_output(ReflectionVerdict, method="json_mode")
 
         # Build reflection context
         analysis_context = f"""分析结果：
@@ -103,7 +123,8 @@ async def reflection_node(state: DiagnosisState) -> dict:
             HumanMessage(content=f"请评估该心电图分析结果：\n\n{analysis_context}"),
         ]
 
-        verdict: ReflectionVerdict = await structured_llm.ainvoke(messages)
+        raw_verdict = await structured_llm.ainvoke(messages)
+        verdict = _coerce_verdict(raw_verdict)
 
         logger.info(
             f"[Reflection Agent] Verdict: passed={verdict.passed}, "
