@@ -261,6 +261,14 @@ powershell -File scripts/dev-up.ps1
 指向 localhost。注意：`docker-compose.dev.yml` 与全量 `docker-compose.yml` 容器名/端口/数据卷一致，
 两套环境不要同时启动。
 
+> **链路追踪**：本机模式已接通 OpenTelemetry → Jaeger。`scripts/dev-up.ps1` 检测到
+> `scripts/otel-javaagent.jar` 会自动给 6 个 Java 服务挂 OTel Java Agent（未入库，脚本头部注释有下载命令），
+> Python 服务通过 `.env` 的 `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317` 上报；
+> 一次诊断可在 http://localhost:16686 看到 gateway → auth → case → ai-inference 的完整 trace。
+>
+> **答辩演示**：操作手册见 `docs/DEMO_SCRIPT.md`，演示用心电样例在 `docs/demo-assets/`
+> （由 `python scripts/make-demo-ecg.py` 从 MIT-BIH SVDB 记录可复现生成）。
+
 ## 常见问题
 
 <details>

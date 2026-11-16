@@ -75,3 +75,7 @@ Thumbs.db
 *.atr
 *.dat
 *.hea
+
+# 例外：答辩演示样例心电文件（从 MIT-BIH SVDB 裁剪，各 <5KB）
+!docs/demo-assets/*.dat
+!docs/demo-assets/*.hea

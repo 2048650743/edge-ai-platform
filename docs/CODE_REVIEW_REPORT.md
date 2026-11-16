@@ -1,6 +1,6 @@
 # 代码整改报告（毕业设计工程化）
 
-> 日期：2026-11-16
+> 日期：2026-11-16（第三轮更新）
 > 范围：edge-ai-platform 全仓库（6 个 Java 微服务 + 2 个 Python 服务 + Vue 前端 + 部署编排）
 > 依据：三份独立深度代码审查（agent-service / Java 微服务 / 前端与部署），合计 70 条问题，去重后约 30 个独立项
 
@@ -89,7 +89,7 @@ b165329 feat: agent-service 向量库 ChromaDB 迁移至 pgvector
 
 | 项 | 现状 | 风险 | 建议 |
 |----|------|------|------|
-| 租户插件 `IGNORE_TABLES` 覆盖业务表 | case-service 的 `TenantLineInnerInterceptor` 把 `ecg_case_result` 等业务表全部忽略，租户隔离实际靠手写条件 | 直接去掉忽略可能导致没有 `tenant_id` 的表 SQL 报错 | 先全量 `docker compose up` 起环境，逐表核对字段后再开；配套集成测试 |
+| 租户插件 `IGNORE_TABLES` 覆盖业务表 | ✅ 已修复（见六、6.2）：忽略集清空 + GLOBAL 绕过，10 张业务表全部 SQL 级拦截 | — | — |
 | Auth 服务 token 撤销机制 | ✅ 已修复（见一、5） | — | — |
 | 登录暴力破解防护 | ✅ 已修复（见一、5） | — | — |
 
@@ -106,11 +106,11 @@ b165329 feat: agent-service 向量库 ChromaDB 迁移至 pgvector
 
 ### 🟢 可选优化
 
-- 演示 seed 数据（目前只有 admin/doctor 账号，患者数据需现场走诊断流程产生）
+- ~~演示 seed 数据~~ ✅ 已完成（`docker/seed-demo.sql` + `scripts/seed-demo.ps1`，3 患者 36 病例）
 - Java 运行时镜像从 `maven:3.9.9` 换 `eclipse-temurin:21-jre-alpine`（体积从 ~800MB 降到 ~200MB），全部服务 `USER` 非 root
 - nginx 安全响应头（CSP/X-Frame-Options/gzip）
 - 清理 5 个未引用前端依赖（chart.js、vue-chartjs、html2canvas、clsx、tailwind-merge）
-- Jaeger 配置 badger 持久化（当前内存存储，重启丢 trace）
+- ~~Jaeger 配置 badger 持久化~~ ✅ 已配置并修复目录权限（见六、6.2）
 - Swagger 默认关闭（`API_DOCS_ENABLED=false`）
 - 内部模型价格表：评测看板的成本统计当前恒为 0 且按 GPT-4o 计价（应为 DeepSeek）
 
@@ -118,10 +118,11 @@ b165329 feat: agent-service 向量库 ChromaDB 迁移至 pgvector
 
 ## 三、答辩前的推荐顺序
 
-1. **P0（半天）**：全量 `docker compose up` 跑通 → 验证命令里所有服务 healthy → 现场走一次诊断
-2. **P1（一天）**：租户插件 + token 撤销 + 登录限流（三块安全收尾）
-3. **P2（一天）**：Java 集成测试 + 演示 seed 数据
-4. **P3（按余力）**：Dashboard 拆分、镜像瘦身、nginx 安全头
+1. **P0（已完成）**：dev 环境全链路验证 + 演示手册 `docs/DEMO_SCRIPT.md` + 演示样例三份 + Jaeger/OTel/网关/Agent 链路修复（见六）
+2. **P0（本人执行）**：按演示手册完整点击彩排 2-3 遍并计时；录制 5 分钟备份视频
+3. **P1（已完成）**：租户插件 + token 撤销 + 登录限流（三块安全收尾）
+4. **P2（视余力）**：Java 集成测试；全量 compose 发布彩排（答辩前 3-5 天，单进程构建）
+5. **P3（按余力）**：Dashboard 拆分、镜像瘦身、nginx 安全头
 
 ---
 
@@ -163,3 +164,32 @@ b165329 feat: agent-service 向量库 ChromaDB 迁移至 pgvector
 - 真实诊断全链路：合成 ECG（1500 点×2 导联）→ 网关 → case-service → ai-inference(mortis-main)
   判 V / 室性心动过速，置信度 0.998，耗时 139ms；PG 结果落库、Mongo 信号可回读
 - agent-service 直连 /health：llm_connected=true，rag_ready=true
+
+## 六、2026-11-16 第三轮：演示保障与链路修复
+
+背景：交付形态定为“本人现场演示”，本轮聚焦演示可用性与端到端链路真实性，全部改动均在本机 dev 环境实测。
+
+### 6.1 新增交付物
+
+| 项 | 内容 | 验证 |
+|----|------|------|
+| 演示手册 | `docs/DEMO_SCRIPT.md`：8 步演示脚本（登录 → 患者档案 → 历史/趋势/告警 → 真实推理 → Agent 会诊 → Jaeger → 收尾）、预检清单、故障速查、API 兜底、备份视频要求 | 依代码路径逐步核对 + API 层彩排计时 |
+| 演示样例 | `docs/demo-assets/`：从 MIT-BIH SVDB 真实记录裁剪 10 秒 ×3（`demo-vt` 判 V/0.999/HIGH、`demo-normal` 判 N/0.999/LOW、`demo-review` 低置信度挂起人工复核），`scripts/make-demo-ecg.py` 可复现生成 | 三份文件全部走网关推理实测：V 0.999 / N 0.999 / Q 0.000 |
+| dev 链路追踪 | `.env` 增加 OTEL 变量；`scripts/dev-up.ps1` 自动挂 OTel Java Agent（`scripts/otel-javaagent.jar`，不入库）；Python 服务补 `OTEL_EXPORTER_OTLP_ENDPOINT=localhost:4317` | 一条 trace 覆盖 api-gateway → auth-service → case-service → ai-inference-service，42 spans |
+
+### 6.2 本轮修复（均实测验证）
+
+| 项 | 内容 | 根因 | 验证 |
+|----|------|------|------|
+| Jaeger 容器崩溃 | 两套 compose 的 jaeger 增加 `user: "0"`（原 UID 10001 写不了 root 属主的 badger 卷） | `mkdir /badger/key: permission denied` → Exited(1) | 重建后 UI 200，trace 正常落库 |
+| Agent 链路经网关恒 401 | 新增网关 `TrustedHeaderFilter`：统一剥离外部伪造 X-Internal-Token / X-Tenant-Id，并对 `/api/agent/**`、`/ws/agent/**` 注入可信内部令牌 | `default-filters` 的 RemoveRequestHeader 在路由 SetRequestHeader 之后执行，注入值被剥离 | `/api/agent/health` 401→404（路由生效）；SSE 全流程通 |
+| Agent 流式诊断 Redis 失败 | `agent-service/.env(.dev)` 的 `REDIS_URL` 16379 → 6380（旧端口残留） | 本地文件未随容器端口标准化更新 | SSE 首帧报 `Error 22 connecting to localhost:16379` → 修复后七步全部完成 |
+| 异步分析受理 500 | `upsertQueuedRecord` 补写 `signal_hash` | 该列 NOT NULL，受理阶段即插入 QUEUED 记录但漏赋值 | 异步受理 QUEUED → MQ 消费 DONE，tenant/hash 均正确，61ms |
+| 租户插件收口（原 P1 遗留） | `IGNORE_TABLES` 清空（schema 内 10 张表全部含 tenant_id），GLOBAL 租户在 `ignoreTable` 中绕过以保留 admin 跨租户视角 | 原忽略 6 张业务表，隔离仅靠手写条件 | 医生 36 条（注入 HOSPITAL-002 数据不可见）；admin 37 条可见；同步/异步/配额/趋势/看板全部正常 |
+| 演示密码文档 | README/seed 脚本横幅与真实密码不一致的问题排查后确认为显示层干扰，磁盘文本与登录实测一致，无需改动 | — | 登录实测通过 |
+
+### 6.3 本轮提交记录
+
+```
+（见 git log，第三轮）
+```
