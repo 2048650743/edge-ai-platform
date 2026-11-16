@@ -26,6 +26,9 @@ services:
   jaeger:
     image: ${JAEGER_IMAGE:-jaegertracing/all-in-one:1.54}
     container_name: fhg-jaeger
+    # 镜像默认 UID 10001，写不进 root 属主的命名卷 → badger 初始化 permission denied。
+    # 演示环境直接以 root 运行，保证 badger 持久化目录可创建。
+    user: "0"
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
       # 持久化到 badger（volume jaeger_data），避免重启丢 trace

@@ -48,12 +48,24 @@ if (-not $SkipPython) {
 }
 
 # ---------- 4. Java 服务（profile=dev，中间件地址指向 localhost） ----------
+# 若存在 OTel Java Agent jar，则挂上 → 全链路 trace 进 Jaeger（http://localhost:16686）
+#   首次获取：curl -L -o scripts/otel-javaagent.jar \
+#     https://repo1.maven.org/maven2/io/opentelemetry/javaagent/opentelemetry-javaagent/<版本>/opentelemetry-javaagent-<版本>.jar
+#   jar 已在 .gitignore（*.jar），不入库；导出端点由 .env 的 OTEL_EXPORTER_OTLP_ENDPOINT 注入
+$otelAgent = Join-Path $PSScriptRoot 'otel-javaagent.jar'
+$javaArgs = ''
+if (Test-Path $otelAgent) {
+    $javaArgs = "'-Dspring-boot.run.jvmArguments=-javaagent:$otelAgent -Dotel.logs.exporter=none -Dotel.metrics.exporter=none'"
+    Write-Host "==> OTel Java Agent 已启用：$otelAgent" -ForegroundColor Cyan
+} else {
+    Write-Host '==> 未找到 scripts/otel-javaagent.jar，Java 服务不带链路追踪（Python 服务不受影响）' -ForegroundColor DarkYellow
+}
 if (-not $SkipJava) {
     foreach ($svc in 'auth-service', 'case-service', 'review-service', 'analytics-service', 'report-service') {
-        Start-DevWindow $svc "$PWD\$svc" "mvn spring-boot:run '-Dspring-boot.run.profiles=dev'"
+        Start-DevWindow $svc "$PWD\$svc" "`$env:OTEL_SERVICE_NAME='$svc'; mvn spring-boot:run '-Dspring-boot.run.profiles=dev' $javaArgs"
     }
     # 网关最后启动（路由按需解析，但习惯上收尾）
-    Start-DevWindow 'api-gateway :8080' "$PWD\api-gateway" "mvn spring-boot:run '-Dspring-boot.run.profiles=dev'"
+    Start-DevWindow 'api-gateway :8080' "$PWD\api-gateway" "`$env:OTEL_SERVICE_NAME='api-gateway'; mvn spring-boot:run '-Dspring-boot.run.profiles=dev' $javaArgs"
 }
 
 # ---------- 5. 前端 ----------
