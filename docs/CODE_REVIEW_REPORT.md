@@ -191,5 +191,8 @@ b165329 feat: agent-service 向量库 ChromaDB 迁移至 pgvector
 ### 6.3 本轮提交记录
 
 ```
-（见 git log，第三轮）
+c1b6744 fix(observability): 修复 Jaeger 持久化目录权限并在本机模式接通 OTel 链路
+5e5192a fix(gateway): 修复 agent 路由内部令牌被默认过滤器剥离导致常量 401
+04561c7 fix(case): 租户插件忽略表收口，异步受理补写 signal_hash
+35359e5 docs(demo): 新增答辩演示手册与演示样例，同步整改报告
 ```
