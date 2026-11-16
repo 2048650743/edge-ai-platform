@@ -41,6 +41,9 @@ target/
 logs/
 *.log
 
+# 本地上传的运行时文件（头像等）
+auth-service/uploads/
+
 *.pth
 *.pt
 *.h5
