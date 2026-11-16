@@ -22,8 +22,6 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.time.Duration;
-import java.util.Arrays;
-import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.RejectedExecutionHandler;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -105,20 +103,20 @@ public class AppConfig {
         });
     }
 
-    private static final Set<String> IGNORE_TABLES = new HashSet<>(Arrays.asList(
-            "tenant_quota",
-            "sys_user",
-            "sys_role",
-            "sys_permission",
-            "sys_role_permission",
-            "sys_user_role",
-            "ecg_case_result",
-            "ecg_case_signal",
-            "ecg_advice",
-            "ecg_follow_up",
-            "ecg_followup",
-            "ecg_feedback"
-    ));
+    /**
+     * 不参与租户条件注入的表。
+     *
+     * 本服务 schema（见 case-service/src/main/resources/schema.sql）内的 10 张表
+     * 全部含 tenant_id 列：ecg_case_result / ecg_case_signal / ecg_case_review /
+     * ecg_diagnosis_record / ecg_device_binding / ecg_advice / ecg_follow_up /
+     * ecg_feedback / sys_patient / tenant_quota —— 因此业务表一律不忽略，
+     * 由 TenantLineInnerInterceptor 在 SQL 层兜底注入 tenant_id 条件，
+     * 不再依赖各查询手写租户过滤（此前忽略这些表等于让隔离只靠手写条件）。
+     *
+     * 如后续引入无 tenant_id 的系统/元数据表，必须在此显式登记，否则 SQL 会因
+     * 缺少 tenant_id 列而报错。
+     */
+    private static final Set<String> IGNORE_TABLES = Set.of();
 
     @Bean
     public MybatisPlusInterceptor mybatisPlusInterceptor() {
@@ -133,6 +131,12 @@ public class AppConfig {
 
             @Override
             public boolean ignoreTable(String tableName) {
+                // GLOBAL 租户（平台管理员）不注入租户条件，保留跨租户运维视角，
+                // 与服务层 isGlobalTenant() 的“admin 可见全部数据”语义保持一致
+                String tenantId = TenantContext.getTenantId();
+                if (tenantId != null && "GLOBAL".equalsIgnoreCase(tenantId)) {
+                    return true;
+                }
                 return IGNORE_TABLES.contains(tableName.toLowerCase());
             }
         });

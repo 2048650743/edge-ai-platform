@@ -557,6 +557,8 @@ public class CaseResultServiceImpl implements CaseResultService {
         entity.setStatus("QUEUED");
         entity.setSamplingRate(request.samplingRate());
         entity.setLeadNames(request.leadNames() != null ? String.join(",", request.leadNames()) : "ECG1,ECG2");
+        // signal_hash 为 NOT NULL 列（幂等/缓存键），受理阶段即写入，避免异步录取 INSERT 违约
+        entity.setSignalHash(signalHash(request));
         entity.setCreatedAt(entity.getCreatedAt() == null ? now : entity.getCreatedAt());
         entity.setUpdatedAt(now);
         try {
