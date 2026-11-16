@@ -233,3 +233,48 @@ c1b6744 fix(observability): 修复 Jaeger 持久化目录权限并在本机模�
 ```
 5c8fb1e fix(review): 补充 Feign 内部令牌拦截器，修复复核接口恒 403
 ```
+
+---
+
+## 八、2026-11-16 第五轮：浏览器端前后端交互自动化验收
+
+前四轮均为接口/服务层验证，本轮补齐唯一空白——**真实浏览器交互**。用 Playwright 驱动本机 Chrome，
+按 DEMO_SCRIPT 的 S1→S8 走完整流程，逐步截图并收集 console.error / pageerror / 所有 4xx-5xx。
+脚本已入库：`scripts/e2e-demo-check.mjs`（18 项断言，可随时重跑）。
+
+### 8.1 本轮发现并修复
+
+| 项 | 现象 | 根因 | 验证 |
+|----|------|------|------|
+| Agent 卡在 36% | 进度条停在"自我反思"，150s 不动 | 反思步 `llm.with_structured_output()` 默认发 `response_format=json_schema`，DeepSeek 仅支持 `json_object`，稳定返回 400 `This response_format type is unavailable now` | 改 `method="json_mode"` + `_coerce_verdict` 解析；SSE 七步 28.1s 走完（reflection 11.6s 通过） |
+| agent 查患者恒 500 | `query_patient_info` 对任何真实患者都报 `Server error '500'` | case-service 内部令牌分支在无 `X-Tenant-Id` 时不设 TenantContext → 兜底 DEFAULT 租户 → 查不到 → 自动建档 INSERT → 撞 `sys_patient` 唯一键 | 缺失时按 GLOBAL（与 review-service 一致）；不带租户头直连 8081 由 500→200 |
+| 演示编号被当姓名 | 输入 `PT-DEMO-001` 后患者编号变成 `PGLOB-104347618773`，诊断不挂在演示患者名下 | 前后端均用前缀黑名单（`PHOSP-/PGLOB-/P-`）判定编号，`PT-DEMO-001` 不在名单 → 走姓名解析并自动建患者 | 两端统一改形态正则 `^[A-Za-z][A-Za-z0-9]*-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$`；E2E 断言"输入框值未被改写"通过 |
+
+连带清理测试期间产生的脏数据：2 个 `PGLOB-*` 患者账号、2 条 `sys_patient` 记录、1 条挂错患者的病例。
+
+### 8.2 记录但未处理
+
+| 现象 | 说明 |
+|------|------|
+| `RAG retrieval failed: The client must be instantiated by passing in token or setting CO_API_KEY` | 知识图谱重排用 CohereRerank，未配置 `CO_API_KEY`。已被 try/except 降级捕获，不阻塞诊断，仅影响解释的检索增强质量。答辩环境无 Cohere 账号，暂不引入新依赖 |
+| 控制台 1 条 `Failed to load resource: 404` | `index.html` 引用 favicon 但仓库无该文件，与功能无关 |
+
+### 8.3 自动化验收结果（18/18 通过）
+
+```
+S1 登录跳转          OK      S5c 记录解析        OK  canvas=1
+S2 Dashboard 渲染    OK nav=9  S6a 推理按钮可用    OK
+S3 患者档案          OK 张伟/王芳/李强   S6b 推理结果     OK  HIGH
+S4 历史诊断          OK PT-DEMO  S7a 智能分析入口    OK
+S5a 加载患者         OK 张伟   S7b Agent 100%     OK
+S5b 编号未被改写      OK PT-DEMO-001   S7c Agent 有结论   OK  len=1021
+S8a-S8e 五个功能页    OK      API 4xx/5xx 0 / pageerror 0
+```
+
+### 8.4 本轮提交记录
+
+```
+5af9cce fix(agent): 反思步骤改用 json_mode，修复 DeepSeek 400 导致流程停滞
+98b2315 fix(case): 内部调用缺失租户头时按 GLOBAL 处理，修复 agent 查询患者 500
+851a337 fix(case,web): 患者编号判定改为形态正则，修复演示编号被当作姓名解析
+```

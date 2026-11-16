@@ -245,6 +245,35 @@ $t = (Invoke-RestMethod http://localhost:8080/api/auth/login -Method Post -Conte
 - [ ] 浏览器只剩 3000 / 16686 两个标签，已退出登录态
 - [ ] 关闭系统通知/微信/邮件弹窗；笔记本接电源
 
+### 3.1 一键自动化验收（懒得手点时用）
+
+浏览器点一遍的等价自动化脚本：`scripts/e2e-demo-check.mjs`。它用本机已装的 Chrome（或 Edge）跑完 S1→S8 全流程，
+逐步截图并统计所有 4xx/5xx 与前端报错。
+
+```powershell
+# 一次性装依赖（装在任意目录均可，已装过跳过）
+npm i -D playwright
+
+# 在项目根执行（NODE_PATH 指向 playwright 的 node_modules；装在项目根则不需要）
+node scripts/e2e-demo-check.mjs
+# 若 playwright 装在别处：
+# $env:NODE_PATH="D:/somewhere/node_modules"; node scripts/e2e-demo-check.mjs
+```
+
+判定标准：控制台最后一行输出 `全部断言通过`，退出码 0。截图与 `report.json` 在 `%TEMP%\edge-e2e`。
+
+覆盖 18 项断言：登录跳转、导航渲染、患者档案（张伟/王芳/李强）、历史诊断、患者加载（编号不被改写）、
+记录组解析（128Hz + 波形 canvas）、推理按钮可用、推理结果等级、Agent 入口、Agent 进度 100%、Agent 有结论文本、
+任务看板/置信度分析/风险告警/建议管理/随访计划五个页面无异常，以及全程 API 无 4xx/5xx、无 pageerror。
+
+**注意**：脚本会真实跑一次推理 + 一次 Agent 会诊，因此会新增 1 条病例。验收完清理：
+
+```powershell
+docker exec fhg-postgres psql -U fhg -d fhgnet_case -c "DELETE FROM ecg_case_signal WHERE biz_request_id IN (SELECT biz_request_id FROM ecg_case_result WHERE created_at > now() - interval '20 minutes'); DELETE FROM ecg_case_result WHERE created_at > now() - interval '20 minutes';"
+```
+
+已知无害项：控制台恒有 1 条 `Failed to load resource: 404`——是 `favicon.ico` 不存在，与功能无关。
+
 ---
 
 ## 4. 演示数据说明
