@@ -6,7 +6,7 @@
   format 212，128Hz，2 通道，gain=200 —— 与 web-app 解析器/Android 端默认参数一致。
 
 经实测（2026-11-16，mortis-main 模型）各记录 10s 窗口的分类结果：
-  879  -> V  Ventricular Tachycardia  0.999  HIGH   （主演示：真实室速）
+  879  -> V  Ventricular Ectopic  0.999  HIGH   （主演示：MIT-BIH 恶性室性异位搏动库的室速片段）
   808  -> N  Normal                   0.999  LOW    （对比：正常窦律）
   800  -> Q  Unknown                  0.000  MEDIUM （低置信度 → 人工复核挂起）
 
@@ -26,7 +26,7 @@ OUT_DIR = os.path.join(ROOT, "docs", "demo-assets")
 
 # (输出名, 源记录, 起点秒, 说明)
 PLAN = [
-    ("demo-vt", "879", 0, "Ventricular Tachycardia, HIGH"),
+    ("demo-vt", "879", 0, "Ventricular Ectopic (VT run segment), HIGH"),
     ("demo-normal", "808", 60, "Normal Sinus Rhythm, LOW"),
     ("demo-review", "800", 0, "low-confidence sample for human review"),
 ]

@@ -45,17 +45,17 @@ function gotoProfile() {
     <nav class="sticky top-0 z-50 border-b border-white/10 bg-slate-950/60 backdrop-blur-2xl">
       <div class="mx-auto flex h-16 w-full items-center justify-between px-4 sm:px-6 lg:px-8">
         <div class="flex items-center gap-4 min-w-0 flex-shrink overflow-hidden">
-          <div class="flex items-center gap-2">
+          <div class="flex min-w-0 items-center gap-2">
             <div class="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-300/85 to-blue-500/85 shadow-lg shadow-cyan-400/30">
               <HeartPulse class="h-5 w-5 text-slate-950" />
             </div>
-            <div class="leading-tight">
-              <h1 class="text-base font-semibold tracking-tight text-white">MORTIS Clinical</h1>
-              <p class="text-[12px] text-cyan-100/80 leading-none">临床智能监测平台</p>
+            <div class="min-w-0 leading-tight">
+              <h1 class="truncate text-base font-semibold tracking-tight text-white">MORTIS Clinical</h1>
+              <p class="truncate text-[12px] text-cyan-100/80 leading-none">临床智能监测平台</p>
             </div>
           </div>
 
-          <div class="nav-shell hidden items-center gap-0.5 rounded-xl border border-white/10 bg-white/5 px-1.5 py-1 backdrop-blur-xl md:flex">
+          <div class="nav-shell hidden min-w-0 items-center gap-0.5 overflow-x-auto rounded-xl border border-white/10 bg-white/5 px-1.5 py-1 backdrop-blur-xl lg:flex">
             <router-link to="/" class="nav-tab" :class="route.path === '/' ? 'nav-tab-active' : 'nav-tab-idle'"><Activity class="h-3.5 w-3.5" /> Agent诊断</router-link>
             <router-link to="/worklist" class="nav-tab" :class="route.path === '/worklist' ? 'nav-tab-active' : 'nav-tab-idle'"><ClipboardList class="h-3.5 w-3.5" /> 任务看板</router-link>
             <router-link to="/history" class="nav-tab" :class="route.path === '/history' ? 'nav-tab-active' : 'nav-tab-idle'"><History class="h-3.5 w-3.5" /> 历史诊断</router-link>
@@ -69,7 +69,7 @@ function gotoProfile() {
           </div>
         </div>
 
-        <div class="relative flex items-center gap-3">
+        <div class="relative flex flex-shrink-0 items-center gap-3">
 
           <div class="relative">
             <button @click="showDropdown = !showDropdown" class="profile-trigger flex items-center gap-3 focus:outline-none">
@@ -89,7 +89,7 @@ function gotoProfile() {
       </div>
     </nav>
 
-    <nav class="fixed bottom-0 left-0 z-50 w-full border-t border-white/10 bg-slate-950/90 pb-safe pt-1 backdrop-blur-2xl md:hidden">
+    <nav class="fixed bottom-0 left-0 z-50 w-full border-t border-white/10 bg-slate-950/90 pb-safe pt-1 backdrop-blur-2xl lg:hidden">
       <div class="mobile-nav-row flex overflow-x-auto px-2 pb-1 pt-1">
         <div class="flex min-w-max gap-6 px-4 mx-auto justify-center">
           <router-link to="/" class="mobile-tab" :class="route.path === '/' ? 'mobile-tab-active' : 'mobile-tab-idle'">
@@ -140,7 +140,7 @@ function gotoProfile() {
       </div>
     </nav>
 
-    <div class="relative flex min-h-[calc(100vh-64px)] flex-col overflow-hidden pb-20 md:pb-0" @click="showDropdown = false">
+    <div class="relative flex min-h-[calc(100vh-64px)] flex-col overflow-hidden pb-20 lg:pb-0" @click="showDropdown = false">
       <router-view v-slot="{ Component }">
         <transition name="fade" mode="out-in">
           <component :is="Component" />

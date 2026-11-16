@@ -12,7 +12,7 @@ import {
 import { getPatientAdvices, getPatientFollowups } from '../../api/advice'
 import PaginationFooter from '../../components/PaginationFooter/index.vue'
 import { useAuthStore } from '../../stores/authStore'
-import { getDiagnosisLabel } from '../../utils/diagnosis'
+import { getDiagnosisLabel, DIAGNOSIS_CLASS_OPTIONS } from '../../utils/diagnosis'
 import * as echarts from 'echarts/core'
 import { LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
@@ -83,11 +83,7 @@ function selectPatient(patientId: string) {
 
 const predictedClassOptions = [
   { value: 'ALL', label: '全部类型' },
-  { value: 'N', label: '正常 (N)' },
-  { value: 'S', label: '室上性心动过速 (S)' },
-  { value: 'V', label: '室性心动过速 (V)' },
-  { value: 'F', label: '融合搏动 (F)' },
-  { value: 'Q', label: '未知 (Q)' }
+  ...DIAGNOSIS_CLASS_OPTIONS,
 ]
 
 const riskLevelOptions = [

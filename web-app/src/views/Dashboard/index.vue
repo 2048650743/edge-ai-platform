@@ -16,7 +16,7 @@ import { getCaseExplain, getCaseReview, getEcgHistory, updateFinalDiagnosis } fr
 import { resolvePatientByName } from '../../api/auth'
 import { createAdvice, createFollowup } from '../../api/advice'
 import { message } from '../../utils/message'
-import { getDiagnosisLabel, getFollowupLabel } from '../../utils/diagnosis'
+import { getDiagnosisLabel, getDiagnosisLabelByClass, getFollowupLabel, DIAGNOSIS_CLASS_OPTIONS } from '../../utils/diagnosis'
 import * as echarts from 'echarts/core'
 import { LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, DataZoomComponent } from 'echarts/components'
@@ -646,11 +646,7 @@ const overrideNotes = ref<string>('')
 
 const diagnosisClassOptions = [
   { value: '', label: '不修改（保留原结果）' },
-  { value: 'N', label: '正常 (N)' },
-  { value: 'S', label: '室上性心动过速 (S)' },
-  { value: 'V', label: '室性心动过速 (V)' },
-  { value: 'F', label: '融合搏动 (F)' },
-  { value: 'Q', label: '未知 (Q)' },
+  ...DIAGNOSIS_CLASS_OPTIONS,
 ]
 
 const riskLevelOptions = [
@@ -724,7 +720,7 @@ async function submitDrafts() {
 
     // 如果有诊断纠正，同时更新 case_result 的最终诊断
     if (overrideClass.value || overrideRiskLevel.value || overrideNotes.value.trim()) {
-      const classLabels: Record<string, string> = { N: '正常', S: '室上性心动过速', V: '室性心动过速', F: '融合搏动', Q: '未知' }
+      const classLabels: Record<string, string> = { N: getDiagnosisLabelByClass('N'), S: getDiagnosisLabelByClass('S'), V: getDiagnosisLabelByClass('V'), F: getDiagnosisLabelByClass('F'), Q: getDiagnosisLabelByClass('Q') }
       try {
         await updateFinalDiagnosis(reqId, {
           finalClass: overrideClass.value || undefined,

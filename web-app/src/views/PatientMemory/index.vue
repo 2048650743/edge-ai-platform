@@ -102,7 +102,7 @@ onMounted(() => {
         <input
           v-model="searchQuery"
           type="text"
-          placeholder="输入查询，如：室性心动过速 ST段抬高"
+          placeholder="输入查询，如：室性早搏 ST段抬高"
           class="flex-1 rounded-xl border border-white/10 bg-slate-800/50 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400/50 focus:outline-none"
           @keyup.enter="searchSimilar"
         />

@@ -36,12 +36,13 @@ class MortisAdapter:
         self._configs: Any = None
         self._preprocessor: Any = None
         self._device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        # 心搏级五分类（AAMI / MIT-BIH）。S/V 是异位搏动（早搏），不是心动过速诊断。
         self._label_map: Dict[str, str] = {
-            "N": "Normal",
-            "S": "Supraventricular Tachycardia",
-            "V": "Ventricular Tachycardia",
+            "N": "Normal Sinus Rhythm",
+            "S": "Supraventricular Ectopic",
+            "V": "Ventricular Ectopic",
             "F": "Fusion Beat",
-            "Q": "Unknown",
+            "Q": "Unclassified",
         }
         self._load()
 
