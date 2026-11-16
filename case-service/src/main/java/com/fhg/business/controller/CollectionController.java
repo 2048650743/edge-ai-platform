@@ -57,7 +57,12 @@ public class CollectionController {
         }
         String token = authHeader.substring(7);
         Claims claims = jwtUtils.extractAllClaims(token);
-        // 从 token 中提取用户名作为 patientId
+        // 优先取 patientId claim：APP 注册患者的 patientId（PT-xxx）≠ username；
+        // 旧账号（医生端自动建档，username == patientId）无该 claim 时回退 subject
+        Object patientId = claims.get("patientId");
+        if (patientId != null && !patientId.toString().isBlank()) {
+            return patientId.toString();
+        }
         String username = claims.getSubject();
         if (username == null || username.isBlank()) {
             throw new IllegalArgumentException("Invalid token: no subject");
@@ -91,7 +96,7 @@ public class CollectionController {
             int totalSamples = samplingRate * durationSeconds;
             double[][] signal = generateSimulatedEcgSignal(totalSamples, samplingRate);
 
-            // 创建分析请求
+            // 创建分析请求（模型按 MIT-BIH 212 双导联训练，仅支持 2 通道）
             Map<String, String> metadata = new HashMap<>();
             metadata.put("deviceId", request.deviceId());
             metadata.put("source", "mobile-collection");
@@ -101,7 +106,7 @@ public class CollectionController {
                     UUID.randomUUID().toString(),
                     request.patientId(),
                     samplingRate,
-                    List.of("I", "II", "III", "aVR", "aVL", "aVF", "V1", "V2", "V3", "V4", "V5", "V6"),
+                    List.of("I", "II"),
                     toSignalList(signal),
                     metadata,
                     "MOBILE_COLLECTION",
@@ -172,8 +177,8 @@ public class CollectionController {
      * 生成模拟的 ECG 信号
      */
     private double[][] generateSimulatedEcgSignal(int samples, int samplingRate) {
-        // 12导联
-        int leads = 12;
+        // 模型仅支持 2 通道（MIT-BIH 212 双导联）
+        int leads = 2;
         double[][] signal = new double[leads][samples];
 
         // 模拟心率 75bpm
@@ -206,13 +211,17 @@ public class CollectionController {
     }
 
     private List<List<Double>> toSignalList(double[][] signal) {
-        List<List<Double>> result = new ArrayList<>();
-        for (double[] lead : signal) {
-            List<Double> leadValues = new ArrayList<>(lead.length);
-            for (double value : lead) {
-                leadValues.add(value);
+        // ai-inference 契约：signal 形状为 [sample_count, num_channels]（外层采样点数 >= 64），
+        // 生成时为 [lead][sample] 布局，此处需转置
+        int leads = signal.length;
+        int samples = signal[0].length;
+        List<List<Double>> result = new ArrayList<>(samples);
+        for (int i = 0; i < samples; i++) {
+            List<Double> row = new ArrayList<>(leads);
+            for (int lead = 0; lead < leads; lead++) {
+                row.add(signal[lead][i]);
             }
-            result.add(leadValues);
+            result.add(row);
         }
         return result;
     }
