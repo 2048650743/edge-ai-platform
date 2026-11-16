@@ -124,21 +124,28 @@ public class HealthTrendActivity extends BaseActivity {
         llStats.setVisibility(View.VISIBLE);
         chartView.setVisibility(View.VISIBLE);
 
-        // 计算统计数据
+        // 计算统计数据（后端返回风险评分 riskScore，0-100）
         int total = 0, max = 0, min = Integer.MAX_VALUE;
         List<Integer> values = new ArrayList<>();
         for (TrendPoint p : trendPoints) {
-            int hr = p.getHeartRate() != null ? p.getHeartRate() : 72;
-            total += hr;
-            if (hr > max) max = hr;
-            if (hr < min) min = hr;
-            values.add(hr);
+            Integer score = p.getRiskScore();
+            if (score == null) continue;
+            total += score;
+            if (score > max) max = score;
+            if (score < min) min = score;
+            values.add(score);
         }
-        int avg = total / trendPoints.size();
-        tvAvg.setText(getString(R.string.trend_avg) + ": " + avg + " " + getString(R.string.trend_bpm));
-        tvMax.setText(getString(R.string.trend_max) + ": " + max + " " + getString(R.string.trend_bpm));
-        tvMin.setText(getString(R.string.trend_min) + ": " + min + " " + getString(R.string.trend_bpm));
-        tvBasedOn.setText(getString(R.string.trend_based_on, trendPoints.size()));
+        if (values.isEmpty()) {
+            llStats.setVisibility(View.GONE);
+            chartView.setVisibility(View.GONE);
+            llEmpty.setVisibility(View.VISIBLE);
+            return;
+        }
+        int avg = total / values.size();
+        tvAvg.setText(getString(R.string.trend_avg) + ": " + avg + " " + getString(R.string.trend_score_unit));
+        tvMax.setText(getString(R.string.trend_max) + ": " + max + " " + getString(R.string.trend_score_unit));
+        tvMin.setText(getString(R.string.trend_min) + ": " + min + " " + getString(R.string.trend_score_unit));
+        tvBasedOn.setText(getString(R.string.trend_based_on, values.size()));
 
         chartView.setData(values);
     }

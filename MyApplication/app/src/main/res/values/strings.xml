@@ -175,11 +175,11 @@
     <string name="trend_week">周</string>
     <string name="trend_month">月</string>
     <string name="trend_year">年</string>
-    <string name="trend_heart_rate">心率趋势</string>
-    <string name="trend_bpm">次/分</string>
-    <string name="trend_avg">平均心率</string>
-    <string name="trend_max">最高心率</string>
-    <string name="trend_min">最低心率</string>
+    <string name="trend_risk_score">风险评分趋势</string>
+    <string name="trend_score_unit">分</string>
+    <string name="trend_avg">平均风险评分</string>
+    <string name="trend_max">最高风险评分</string>
+    <string name="trend_min">最低风险评分</string>
     <string name="trend_based_on">基于 %1$d 条记录分析</string>
     <string name="trend_no_patient">暂无患者ID</string>
     <string name="trend_no_data">暂无健康数据</string>
