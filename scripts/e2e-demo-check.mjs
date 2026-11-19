@@ -2,7 +2,7 @@
  * 演示流程自动化验收（Playwright + 本机 Chrome/Edge，无需下载浏览器）
  *
  * 前置：
- *   1) 中间件 + 9 个业务服务已启动（docker compose -f docker-compose.dev.yml up -d + scripts/dev-up.ps1）
+ *   1) 中间件 + 9 个业务服务已启动（共享中间件栈已启动（C:\Machines\Docker\stacks\docker-services）+ scripts/dev-up.ps1）
  *   2) 演示数据已导入（scripts/seed-demo.ps1）
  *   3) 安装 playwright（任选其一）：
  *        npm i -D playwright          # 在项目根或 web-app 目录

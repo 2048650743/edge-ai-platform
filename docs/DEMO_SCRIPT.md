@@ -28,8 +28,10 @@
 ### 1.1 起环境
 
 ```powershell
-# ① 中间件（8 个容器）
-docker compose -f docker-compose.dev.yml up -d
+# ① 中间件（共享栈，7 个目录 / 8 个容器）
+# 在 C:\Machines\Docker\stacks\docker-services 下逐个启动：
+#   postgres / redis / rabbitmq / mongodb / nacos / neo4j / observability
+# 每个目录里执行：docker compose up -d
 docker ps --format "table {{.Names}}\t{{.Status}}"   # 应看到 8 个 Up (healthy)
 
 # ② 业务服务（9 个，各开一个窗口，自动注入 .env）
@@ -122,7 +124,7 @@ $t = (Invoke-RestMethod http://localhost:8080/api/auth/login -Method Post -Conte
 > "演示数据是真实 MIT-BIH 心律片段导入的 36 条病例。历史页能看到每次诊断的模型版本、置信度、时延 —— 注意这里有 latencyMs 字段，推理时延是入库的，不是口头说的。"
 
 **失败应对**
-- 空列表：`seed-demo.ps1` 没跑 → 现场跑一次（2s）；仍空则查 PG：`docker exec fhg-postgres psql -U fhg -d fhgnet_case -c "select count(*) from ecg_case_result"`
+- 空列表：`seed-demo.ps1` 没跑 → 现场跑一次（2s）；仍空则查 PG：`docker exec dev-postgres psql -U fhg -d fhgnet_case -c "select count(*) from ecg_case_result"`
 
 ---
 
@@ -220,7 +222,7 @@ $t = (Invoke-RestMethod http://localhost:8080/api/auth/login -Method Post -Conte
 **失败应对**
 - 列表为空：Service 选错（选 api-gateway 不是 jaeger-all-in-one）；时间范围设 Last 1 Hour
 - 完全没有服务：trace 上报断了 → 不要纠缠，跳过本步（说"链路追踪在日志里有记录"）
-- Jaeger 打不开（16686 不通）：`docker compose -f docker-compose.dev.yml up -d jaeger` 重起（10s）
+- Jaeger 打不开（16686 不通）：`cd C:\Machines\Docker\stacks\docker-services\observability && docker compose up -d` 重起（10s）
 
 ---
 
@@ -289,7 +291,7 @@ console 报错。输出 `%TEMP%\edge-ui-audit\*.png` 与 `ui-audit.json`。
 **注意**：脚本会真实跑一次推理 + 一次 Agent 会诊，因此会新增 1 条病例。验收完清理：
 
 ```powershell
-docker exec fhg-postgres psql -U fhg -d fhgnet_case -c "DELETE FROM ecg_case_signal WHERE biz_request_id IN (SELECT biz_request_id FROM ecg_case_result WHERE created_at > now() - interval '20 minutes'); DELETE FROM ecg_case_result WHERE created_at > now() - interval '20 minutes';"
+docker exec dev-postgres psql -U fhg -d fhgnet_case -c "DELETE FROM ecg_case_signal WHERE biz_request_id IN (SELECT biz_request_id FROM ecg_case_result WHERE created_at > now() - interval '20 minutes'); DELETE FROM ecg_case_result WHERE created_at > now() - interval '20 minutes';"
 ```
 
 已知无害项：控制台恒有 1 条 `Failed to load resource: 404`——是 `favicon.ico` 不存在，与功能无关。
@@ -338,7 +340,7 @@ docker exec fhg-postgres psql -U fhg -d fhgnet_case -c "DELETE FROM ecg_case_sig
 | 登录后所有页面 403 | analytics/report 的 Feign 直连地址丢失 | 重启对应窗口 |
 | 推理 500 且日志 duplicate key | requestId 重复（幂等保护） | 正常现象，重新加载页面再点 |
 | Agent 一直 RUNNING 无输出 | DeepSeek 网络抖动 | 等 30s；不行就跳过 Agent 步骤 |
-| Jaeger 容器 Exited (1) | badger 卷权限（已修：user: "0"） | `docker compose -f docker-compose.dev.yml up -d jaeger` |
+| Jaeger 容器 Exited (1) | badger 卷权限（已修：user: "0"） | `cd C:\Machines\Docker\stacks\docker-services\observability && docker compose up -d` |
 | Docker Desktop 引擎崩（pipe 找不到） | 并发构建压垮 | 重启 Docker Desktop，等 10-30s，只单进程构建 |
 | 中文变 `?` | PS 5.1 管道 GBK | 不要用管道喂中文给 docker exec，用 docker cp + psql -f |
 
@@ -358,7 +360,7 @@ docker exec fhg-postgres psql -U fhg -d fhgnet_case -c "DELETE FROM ecg_case_sig
 ### 8.1 若 Jaeger 挂了（重建，10 秒）
 
 ```bash
-docker compose -f docker-compose.dev.yml up -d jaeger
+cd C:\Machines\Docker\stacks\docker-services\observability && docker compose up -d
 curl -s http://localhost:16686/api/services   # 期望含 api-gateway 等
 ```
 

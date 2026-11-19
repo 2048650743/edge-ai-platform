@@ -3,7 +3,7 @@
 -- 内容：3 位演示患者 + 最近 12 天病例结果（3 人 × 12 天 = 36 条，N/S/V/F/Q 混合分布）
 -- 覆盖页面：病例历史、Dashboard 趋势/告警/风险统计/聚类（doctor 账号，HOSPITAL-001 租户）
 -- 说明：波形明细（ecg_case_signal / Mongo）由真实诊断产生，不在 seed 范围
--- 执行：docker exec -i fhg-postgres psql -U fhg -d fhgnet_case -v ON_ERROR_STOP=1 < docker/seed-demo.sql
+-- 执行：docker exec -i dev-postgres psql -U fhg -d fhgnet_case -v ON_ERROR_STOP=1 < docker/seed-demo.sql
 --       或：powershell -File scripts/seed-demo.ps1
 -- ============================================================
 

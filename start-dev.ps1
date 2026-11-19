@@ -73,9 +73,16 @@ if (-not $SkipInfra) {
         exit 1
     }
 
-    Push-Location $ProjectRoot
-    docker compose -f docker-compose.infra.yml up -d
-    Pop-Location
+    # 启动本机共享中间件栈（C:\Machines\Docker\stacks\docker-services）
+    $stackRoot = 'C:\Machines\Docker\stacks\docker-services'
+    foreach ($stack in @('postgres','redis','rabbitmq','mongodb','nacos','neo4j','observability')) {
+        $dir = Join-Path $stackRoot $stack
+        if (Test-Path (Join-Path $dir 'docker-compose.yml')) {
+            Push-Location $dir
+            docker compose up -d | Out-Null
+            Pop-Location
+        }
+    }
 
     # 等待 Nacos 健康
     Write-Info "Waiting for Nacos to be healthy (http://localhost:8848/nacos/actuator/health)..."
@@ -83,7 +90,7 @@ if (-not $SkipInfra) {
 
     if (-not $nacosReady) {
         Write-Err "Nacos failed to become healthy within 120 seconds."
-        Write-Err "Check with: docker logs fhg-nacos"
+        Write-Err "Check with: docker logs dev-nacos"
         exit 1
     }
     Write-Info "Nacos is healthy!"
@@ -94,7 +101,7 @@ if (-not $SkipInfra) {
 
     # 检查 PostgreSQL
     try {
-        $pgStatus = docker inspect --format='{{.State.Health.Status}}' fhg-postgres 2>$null
+        $pgStatus = docker inspect --format='{{.State.Health.Status}}' dev-postgres 2>$null
         Write-Info "PostgreSQL: $pgStatus"
     } catch {
         Write-Warn "Could not check PostgreSQL status"
@@ -282,6 +289,6 @@ Write-Host "  Web Frontend:     http://localhost:3000" -ForegroundColor White
 Write-Host "  Jaeger UI:        http://localhost:16686" -ForegroundColor White
 Write-Host ""
 Write-Host "Useful commands:" -ForegroundColor Yellow
-Write-Host "  Stop infrastructure:  docker compose -f docker-compose.infra.yml down" -ForegroundColor Gray
-Write-Host "  View Docker logs:     docker logs -f fhg-nacos" -ForegroundColor Gray
+Write-Host "  Stop infrastructure:  run 'docker compose stop' in C:\Machines\Docker\stacks\docker-services\<each>" -ForegroundColor Gray
+Write-Host "  View Docker logs:     docker logs -f dev-nacos" -ForegroundColor Gray
 Write-Host "  Stop all Java procs:  Get-Process java | Stop-Process" -ForegroundColor Gray

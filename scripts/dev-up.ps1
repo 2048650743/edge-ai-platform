@@ -1,5 +1,6 @@
 # ============================================================
-# 开发模式一键启动：中间件跑在容器里（docker-compose.dev.yml），业务服务本地运行
+# 开发模式一键启动：中间件用本机共享栈（C:\Machines\Docker\stacks\docker-services），
+# 业务服务本地运行
 # 用法：powershell -File scripts/dev-up.ps1
 #   可选：-SkipPython / -SkipJava / -SkipFrontend  跳过对应部分
 # 每个服务开一个独立窗口，日志直接看窗口；关窗即停该服务
@@ -15,19 +16,23 @@ Set-Location (Split-Path $PSScriptRoot -Parent)
 # ---------- 1. 注入 .env（JWT_SECRET / INTERNAL_TOKEN / LLM_* 等；已存在的环境变量优先） ----------
 . (Join-Path $PSScriptRoot 'load-env.ps1')
 
-# ---------- 2. 确保中间件在线 ----------
-$running = @(docker compose -f docker-compose.dev.yml ps --status running --format '{{.Service}}' 2>$null)
-if ($running.Count -lt 8) {
-    Write-Host '==> 中间件不全，启动 docker-compose.dev.yml ...' -ForegroundColor Yellow
-    docker compose -f docker-compose.dev.yml up -d
+# ---------- 2. 确保中间件在线（本机共享栈） ----------
+$stackRoot = 'C:\Machines\Docker\stacks\docker-services'
+foreach ($stack in @('postgres','redis','rabbitmq','mongodb','nacos','neo4j','observability')) {
+    $dir = Join-Path $stackRoot $stack
+    if (Test-Path (Join-Path $dir 'docker-compose.yml')) {
+        Push-Location $dir
+        docker compose up -d | Out-Null
+        Pop-Location
+    }
 }
 # 等 Nacos 就绪（服务注册依赖它，其他中间件服务会自行重试）
 foreach ($i in 1..30) {
-    $h = docker inspect --format '{{.State.Health.Status}}' fhg-nacos 2>$null
+    $h = docker inspect --format '{{.State.Health.Status}}' dev-nacos 2>$null
     if ($h -eq 'healthy') { break }
     Start-Sleep 2
 }
-Write-Host '==> 中间件就绪（Nacos/Postgres/Redis/Mongo/RabbitMQ/Neo4j/Jaeger/OTel）' -ForegroundColor Green
+Write-Host '==> 中间件就绪（Postgres/Redis/RabbitMQ/MongoDB/Nacos/Neo4j/Jaeger/OTel）' -ForegroundColor Green
 
 function Start-DevWindow([string]$Title, [string]$WorkDir, [string]$Command) {
     # 优先用 pwsh 7（默认 UTF-8、启动快），没装则退回 Windows PowerShell 5.1

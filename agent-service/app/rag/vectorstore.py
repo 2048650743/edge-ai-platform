@@ -1,7 +1,7 @@
 """向量存储 - pgvector (PostgreSQL) 实现
 
 取代原来的 ChromaDB（本地文件持久化）：
-  - 复用 edge-ai-platform 基础设施里的 PostgreSQL（docker-compose.infra.yml）
+  - 复用共享 PostgreSQL（本机默认 localhost:5432，由共享中间件栈提供）
   - 镜像 pgvector/pgvector:pg16，扩展在首次初始化时自动 CREATE EXTENSION
   - 两个 collection：
       * ecg_medical_knowledge —— 医学知识库（knowledge_loader 初始化）

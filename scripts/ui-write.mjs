@@ -341,7 +341,7 @@ console.log('\n===== 汇总 =====');
 console.log(`写链路用例 ${results.length} 个，通过 ${results.length - failed.length}，失败 ${failed.length}`);
 if (failed.length) for (const f of failed) console.log(`  !! ${f.name} :: ${f.detail}`);
 console.log('\n[清理提示] doctor 的头像已被本脚本改为本地上传文件，如需恢复原 dicebear 头像执行：');
-console.log(`  docker exec fhg-postgres psql -U fhg -d fhgnet_auth -c "update sys_user set avatar_url='https://api.dicebear.com/7.x/avataaars/svg?seed=doctor' where username='doctor';"`);
+console.log(`  docker exec dev-postgres psql -U fhg -d fhgnet_auth -c "update sys_user set avatar_url='https://api.dicebear.com/7.x/avataaars/svg?seed=doctor' where username='doctor';"`);
 console.log(`临时账号 ${TS_USER} 留在库中（无删除接口，不影响演示；如需清理可 delete from sys_user where username='${TS_USER}'）`);
 console.log('产物:', path.join(OUT, 'ui-write.json'));
 process.exit(failed.length ? 1 : 0);

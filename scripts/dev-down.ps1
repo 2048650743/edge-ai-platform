@@ -1,6 +1,6 @@
 # 开发模式一键停止：结束本地业务服务进程（中间件容器不受影响）
 # 用法：powershell -File scripts/dev-down.ps1
-#   可选：-StopMiddleware 同时 docker compose -f docker-compose.dev.yml down
+#   可选：-StopMiddleware 同时停止本机共享栈里的中间件容器
 param(
     [switch]$StopMiddleware
 )
@@ -22,8 +22,16 @@ foreach ($port in $ports) {
 }
 
 if ($StopMiddleware) {
-    Write-Host '==> 停止中间件容器 ...'
-    docker compose -f docker-compose.dev.yml down
+    Write-Host '==> 停止共享中间件容器 ...'
+    $stackRoot = 'C:\Machines\Docker\stacks\docker-services'
+    foreach ($stack in @('postgres','redis','rabbitmq','mongodb','nacos','neo4j','observability')) {
+        $dir = Join-Path $stackRoot $stack
+        if (Test-Path (Join-Path $dir 'docker-compose.yml')) {
+            Push-Location $dir
+            docker compose stop | Out-Null
+            Pop-Location
+        }
+    }
 }
 
 Write-Host '==> 完成' -ForegroundColor Green

@@ -64,5 +64,3 @@ jobs:
         run: cp .env.example .env
       - name: Validate full stack compose
         run: docker compose config -q
-      - name: Validate infra compose
-        run: docker compose -f docker-compose.infra.yml config -q

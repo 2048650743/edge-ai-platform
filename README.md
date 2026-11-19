@@ -129,8 +129,7 @@ edge-ai-platform/
 ├── web-app/                # Vue 3 前端
 ├── MyApplication/          # Android 客户端
 ├── docker/                 # 初始化 SQL 等部署资产
-├── docker-compose.yml      # 全量编排（一键部署）
-├── docker-compose.infra.yml# 仅基础设施（本地开发用）
+├── docker-compose.yml      # 全量编排（一键部署 / 彩排）
 ├── .env.example            # 环境变量模板
 └── README.md
 ```
@@ -183,7 +182,7 @@ docker compose up -d --build
 
 ```bash
 powershell -File scripts/seed-demo.ps1
-# 等价于：docker exec -i fhg-postgres psql -U fhg -d fhgnet_case -v ON_ERROR_STOP=1 -f - < docker/seed-demo.sql
+# 等价于：docker exec -i dev-postgres psql -U fhg -d fhgnet_case -v ON_ERROR_STOP=1 -f - < docker/seed-demo.sql
 ```
 
 会注入 3 位演示患者（HOSPITAL-001 租户）和最近 12 天的病例结果；波形详情需跑一次真实诊断后查看。
@@ -218,6 +217,9 @@ docker compose down -v       # 删除容器与数据（谨慎）
 | Jaeger | fhg-jaeger | 16686 | |
 | OTel Collector | fhg-otel-collector | 4317 / 4318 | |
 
+> 以上是**全量部署**（`docker-compose.yml`）的容器名与端口，部分中间件用了偏移端口（5433/6380/7566/8747）以便与本地共享栈共存。
+> **本地开发**使用的是共享栈（`dev-*` 容器）与默认端口：Postgres 5432、Redis 6379、Mongo 27017、RabbitMQ 5672、Nacos 8848、Neo4j 7474/7687。
+
 ## 配置说明
 
 所有可变配置集中在根目录 `.env`（模板见 `.env.example`），**代码中不再硬编码任何密钥**。
@@ -238,8 +240,10 @@ docker compose down -v       # 删除容器与数据（谨慎）
 推荐开发期使用"中间件容器化 + 业务服务本机运行"：改代码即时生效，无需重建镜像。
 
 ```powershell
-# 1. 起中间件（8 个：Nacos/Postgres/Redis/Mongo/RabbitMQ/Neo4j/Jaeger/OTel）
-docker compose -f docker-compose.dev.yml up -d
+# 1. 起中间件（本机共享栈：7 个目录 / 8 个容器）
+#    C:\Machines\Docker\stacks\docker-services\
+#    postgres / redis / rabbitmq / mongodb / nacos / neo4j / observability
+#    每个目录里执行：docker compose up -d
 
 # 2. 一键启动全部业务服务（每个服务一个独立窗口，自动从 .env 注入密钥）
 powershell -File scripts/dev-up.ps1
@@ -254,12 +258,12 @@ powershell -File scripts/dev-up.ps1
 | api-gateway | 8080 |
 | case / auth / review / analytics / report | 8081 / 8082 / 8083 / 8084 / 8085 |
 | ai-inference / agent-service | 8000 / 8001 |
-| Nacos / Postgres / Redis / Mongo / RabbitMQ | 8848 / 5433 / 6380 / 27017 / 5672 |
+| Nacos / Postgres / Redis / Mongo / RabbitMQ | 8848 / 5432 / 6379 / 27017 / 5672 |
 
 首次运行前需要本机具备 JDK 21、Maven、Node 18+、uv；两个 Python 服务的 `.venv` 用
 `uv pip install -r requirements.txt` 装好依赖。各服务 `application-dev.yml` 已把中间件地址
-指向 localhost。注意：`docker-compose.dev.yml` 与全量 `docker-compose.yml` 容器名/端口/数据卷一致，
-两套环境不要同时启动。
+指向 localhost。中间件统一由 `C:\Machines\Docker\stacks\docker-services` 提供，
+不再使用项目内的 `docker-compose.dev.yml`（已删除）。
 
 > **链路追踪**：本机模式已接通 OpenTelemetry → Jaeger。`scripts/dev-up.ps1` 检测到
 > `scripts/otel-javaagent.jar` 会自动给 6 个 Java 服务挂 OTel Java Agent（未入库，脚本头部注释有下载命令），

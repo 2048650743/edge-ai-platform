@@ -143,7 +143,8 @@ b165329 feat: agent-service 向量库 ChromaDB 迁移至 pgvector
 “中间件容器化 + 业务服务本机运行”，全量 compose 保留为发布/彩排路径。
 
 新增：
-- `docker-compose.dev.yml`：8 个中间件（容器名/端口/数据卷与全量版一致，可互换）
+- ~~`docker-compose.dev.yml`：8 个中间件~~（2026-11-19 起中间件统一到本机共享栈
+  `C:\Machines\Docker\stacks\docker-services`，该文件及 `docker-compose.infra.yml` 已删除）
 - `scripts/dev-up.ps1` / `dev-down.ps1` / `load-env.ps1`：一键起停本机服务，自动注入 .env
 - `docker/seed-demo.sql` + `scripts/seed-demo.ps1`：3 患者 + 36 条病例结果（幂等可重复执行）
 
