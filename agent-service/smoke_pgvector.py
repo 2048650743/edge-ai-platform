@@ -1,8 +1,9 @@
 """pgvector 迁移冒烟测试：写入 → 相似检索 → metadata 过滤 → 带分检索 → 计数"""
 import asyncio
+import os
 import sys
 
-sys.path.insert(0, r"D:\Workspace\edge-ai-platform\agent-service")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from langchain_core.documents import Document
 from app.rag import vectorstore as vectorstore_mod

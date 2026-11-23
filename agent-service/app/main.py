@@ -1,4 +1,17 @@
 import os
+import sys
+
+# 兼容两种启动方式：
+#   python -m app.main          （推荐）
+#   python app/main.py          （脚本方式）
+# 脚本方式下 sys.path[0] 是 app/ 目录，会让 app/queue、app/mcp 这类子包
+# 覆盖标准库 queue 和第三方 mcp SDK，所以要把 app/ 从 sys.path 里移除。
+if __package__ in (None, ""):
+    _here = os.path.dirname(os.path.abspath(__file__))
+    _root = os.path.dirname(_here)
+    sys.path = [p for p in sys.path if os.path.abspath(p or ".") != _here]
+    sys.path.insert(0, _root)
+
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
@@ -34,8 +47,8 @@ from app.schemas import (
 from app.websocket.manager import ws_manager
 from app.middleware.rate_limiter import rate_limiter, sliding_limiter
 from app.middleware.degradation import RateLimitExceededError
-from app.queue.rabbitmq import setup_queues, close_rabbitmq, publish_task
-from app.queue.worker import start_workers, stop_workers
+from app.messaging.rabbitmq import setup_queues, close_rabbitmq, publish_task
+from app.messaging.worker import start_workers, stop_workers
 from app.tracing.tracer import tracer
 from app.middleware.concurrency import ConcurrencyControlMiddleware, GracefulShutdownMiddleware
 from app.redis_pool import get_shared_redis

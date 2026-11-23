@@ -2,7 +2,7 @@ import logging
 import asyncio
 from typing import Optional
 
-from app.queue.rabbitmq import (
+from app.messaging.rabbitmq import (
     setup_queues,
     consume_tasks,
     publish_task,

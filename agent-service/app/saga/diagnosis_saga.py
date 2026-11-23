@@ -131,7 +131,7 @@ async def store_memory(ctx: SagaContext) -> Dict[str, Any]:
 
 async def notify_result(ctx: SagaContext) -> Dict[str, Any]:
     """Step 6: Publish diagnosis completion event to RabbitMQ."""
-    from app.queue.rabbitmq import publish_task
+    from app.messaging.rabbitmq import publish_task
 
     inference = ctx.data.get("run_inference", {})
     task_id = await publish_task(
@@ -155,7 +155,7 @@ async def notify_result(ctx: SagaContext) -> Dict[str, Any]:
 async def cancel_notification(ctx: SagaContext) -> None:
     """Compensate step 6: publish cancellation event."""
     try:
-        from app.queue.rabbitmq import publish_task
+        from app.messaging.rabbitmq import publish_task
         await publish_task(
             task_type="diagnosis_cancelled",
             payload={

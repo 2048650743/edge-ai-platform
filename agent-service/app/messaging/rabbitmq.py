@@ -49,8 +49,8 @@ async def setup_queues():
         "agent.dlx", ExchangeType.DIRECT, durable=True
     )
 
-    await channel.declare_queue(QUEUE_DLQ, durable=True)
-    await channel.queue_bind(QUEUE_DLQ, "agent.dlx", routing_key="agent.dlq")
+    dlq = await channel.declare_queue(QUEUE_DLQ, durable=True)
+    await dlq.bind("agent.dlx", routing_key="agent.dlq")
 
     exchange = await channel.declare_exchange(
         EXCHANGE_NAME, ExchangeType.DIRECT, durable=True
