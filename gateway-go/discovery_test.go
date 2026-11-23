@@ -3,18 +3,19 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"sync/atomic"
 	"testing"
-	"time"
 )
 
-func TestNacosResolverFetchAndCache(t *testing.T) {
-	var calls atomic.Int32
+func testLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelError}))
+}
+
+func TestServiceDiscoveryNacosFetch(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
 		if r.URL.Path != "/nacos/v1/ns/instance/list" {
 			t.Errorf("unexpected path %q", r.URL.Path)
 		}
@@ -36,97 +37,114 @@ func TestNacosResolverFetchAndCache(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	r, err := newNacosResolver(DiscoveryConfig{
-		NacosAddr: srv.URL, Namespace: "dev", Enabled: true, RefreshSec: 60,
-	}, discardLogger())
+	cfg := defaultConfig()
+	cfg.Discovery = DiscoveryConfig{NacosAddr: srv.URL, Namespace: "dev", Enabled: true, RefreshSec: 60}
+	cfg.Upstreams = map[string]string{}
+	d, err := newServiceDiscovery(cfg, testLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	urls, err := r.Resolve(context.Background(), "auth-service")
+	instances, err := d.GetService(context.Background(), "auth-service")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(urls) != 2 {
-		t.Fatalf("got %d urls, want 2: %v", len(urls), urls)
+	if len(instances) != 2 {
+		t.Fatalf("got %d instances, want 2: %v", len(instances), instances)
 	}
-	if urls[0].String() != "http://10.0.0.1:8082" || urls[1].String() != "http://10.0.0.2:8082" {
-		t.Fatalf("unexpected urls (want sorted): %v", urls)
+	if got := instances[0].Endpoints[0]; got != "http://10.0.0.1:8082" {
+		t.Errorf("first endpoint = %q", got)
 	}
-
-	if _, err := r.Resolve(context.Background(), "auth-service"); err != nil {
-		t.Fatal(err)
-	}
-	if got := calls.Load(); got != 1 {
-		t.Errorf("nacos calls = %d, want 1 (cached)", got)
+	if got := instances[1].Endpoints[0]; got != "http://10.0.0.2:8082" {
+		t.Errorf("second endpoint = %q", got)
 	}
 }
 
-func TestNacosResolverStaleOnError(t *testing.T) {
-	var fail atomic.Bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if fail.Load() {
-			http.Error(w, "boom", http.StatusInternalServerError)
-			return
-		}
-		fmt.Fprint(w, `{"hosts":[{"ip":"10.0.0.1","port":8082,"healthy":true,"enabled":true}]}`)
+func TestServiceDiscoveryStaticFallback(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.Discovery.Enabled = false
+	d, err := newServiceDiscovery(cfg, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	instances, err := d.GetService(context.Background(), "case-service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(instances) != 1 {
+		t.Fatalf("got %d instances, want 1", len(instances))
+	}
+	if got := instances[0].Endpoints[0]; got != "http://case-service:8081" {
+		t.Errorf("endpoint = %q", got)
+	}
+	if got := d.Describe(); got != "static" {
+		t.Errorf("Describe() = %q, want static", got)
+	}
+}
+
+func TestServiceDiscoveryEnvOverride(t *testing.T) {
+	t.Setenv("UPSTREAM_CASE_SERVICE", "127.0.0.1:18081")
+	cfg := defaultConfig()
+	cfg.Discovery.Enabled = false
+	d, err := newServiceDiscovery(cfg, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	instances, err := d.GetService(context.Background(), "case-service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := instances[0].Endpoints[0]; got != "http://127.0.0.1:18081" {
+		t.Errorf("endpoint = %q", got)
+	}
+}
+
+func TestServiceDiscoveryNacosErrorFallsBackToStatic(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
 	}))
 	defer srv.Close()
 
-	r, err := newNacosResolver(DiscoveryConfig{NacosAddr: srv.URL, Enabled: true, RefreshSec: 60}, discardLogger())
+	cfg := defaultConfig()
+	cfg.Discovery = DiscoveryConfig{NacosAddr: srv.URL, Enabled: true, RefreshSec: 60}
+	d, err := newServiceDiscovery(cfg, testLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.ttl = time.Millisecond
 
-	if _, err := r.Resolve(context.Background(), "case-service"); err != nil {
+	instances, err := d.GetService(context.Background(), "auth-service")
+	if err != nil {
 		t.Fatal(err)
 	}
-	fail.Store(true)
-	time.Sleep(5 * time.Millisecond)
-
-	urls, err := r.Resolve(context.Background(), "case-service")
-	if err != nil {
-		t.Fatalf("expected stale instances, got error %v", err)
-	}
-	if len(urls) != 1 || urls[0].String() != "http://10.0.0.1:8082" {
-		t.Fatalf("unexpected stale urls: %v", urls)
+	if got := instances[0].Endpoints[0]; got != "http://auth-service:8082" {
+		t.Errorf("endpoint = %q", got)
 	}
 }
 
-func TestNacosResolverNoInstances(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"hosts":[]}`)
-	}))
-	defer srv.Close()
-
-	r, _ := newNacosResolver(DiscoveryConfig{NacosAddr: srv.URL, Enabled: true, RefreshSec: 60}, discardLogger())
-	if _, err := r.Resolve(context.Background(), "nobody"); err == nil {
-		t.Fatal("expected error for empty instance list")
-	}
-}
-
-func TestNacosResolverRequiresAddress(t *testing.T) {
-	if _, err := newNacosResolver(DiscoveryConfig{}, discardLogger()); err == nil {
-		t.Fatal("expected error for empty nacos address")
-	}
-}
-
-func TestStaticResolver(t *testing.T) {
-	u, err := parseFixedURL("http://case-service:8081")
+func TestServiceWatcherSendsInitialInstances(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.Discovery.Enabled = false
+	d, err := newServiceDiscovery(cfg, testLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := newStaticResolver(map[string]*url.URL{"case-service": u})
-	urls, err := r.Resolve(context.Background(), "case-service")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w, err := d.Watch(ctx, "auth-service")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(urls) != 1 || urls[0] != u {
-		t.Fatalf("unexpected urls: %v", urls)
+	defer w.Stop()
+
+	instances, err := w.Next()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := r.Resolve(context.Background(), "missing"); err == nil {
-		t.Fatal("expected error for unknown service")
+	if len(instances) != 1 {
+		t.Fatalf("got %d instances, want 1", len(instances))
 	}
 }
 
@@ -138,10 +156,10 @@ func TestUpstreamOverridesFromEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := overrides["case-service"].String(); got != "http://127.0.0.1:18081" {
+	if got := overrides["case-service"]; got != "127.0.0.1:18081" {
 		t.Errorf("case-service override = %q", got)
 	}
-	if got := overrides["agent-service"].String(); got != "http://127.0.0.1:18001" {
+	if got := overrides["agent-service"]; got != "http://127.0.0.1:18001" {
 		t.Errorf("agent-service override = %q", got)
 	}
 }

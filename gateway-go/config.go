@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -56,6 +57,8 @@ type RouteConfig struct {
 	StripPrefix string   `json:"stripPrefix,omitempty"`
 	AddPrefix   string   `json:"addPrefix,omitempty"`
 	WebSocket   bool     `json:"websocket,omitempty"`
+	// Stream 交给网关库的 stream 模式处理：SSE、WebSocket 等长连接不缓冲。
+	Stream bool `json:"stream,omitempty"`
 }
 
 func defaultConfig() *Config {
@@ -115,6 +118,14 @@ func defaultRoutes() []RouteConfig {
 		{ID: "worklist-service-route", Paths: []string{"/api/worklist/**"}, Upstream: "nacos://case-service"},
 		{ID: "case-service-health", Paths: []string{"/health"}, Upstream: "nacos://case-service"},
 		{
+			ID:          "agent-service-stream-route",
+			Paths:       []string{"/api/agent/diagnosis/stream"},
+			Upstream:    "nacos://agent-service",
+			StripPrefix: "/api/agent",
+			AddPrefix:   "/v1",
+			Stream:      true,
+		},
+		{
 			ID:          "agent-service-route",
 			Paths:       []string{"/api/agent/**"},
 			Upstream:    "nacos://agent-service",
@@ -126,6 +137,7 @@ func defaultRoutes() []RouteConfig {
 			Paths:     []string{"/ws/agent/**"},
 			Upstream:  "nacos://agent-service",
 			WebSocket: true,
+			Stream:    true,
 		},
 	}
 }
@@ -266,4 +278,51 @@ func parseBool(v string, fallback bool) bool {
 	default:
 		return fallback
 	}
+}
+
+// upstreamOverridesFromEnv 把 UPSTREAM_AUTH_SERVICE=http://127.0.0.1:8082
+// 转成 auth-service → http://127.0.0.1:8082，优先级高于 Nacos 和静态表。
+func upstreamOverridesFromEnv() (map[string]string, error) {
+	out := make(map[string]string)
+	for _, kv := range os.Environ() {
+		key, value, ok := strings.Cut(kv, "=")
+		if !ok || strings.TrimSpace(value) == "" || !strings.HasPrefix(key, "UPSTREAM_") {
+			continue
+		}
+		service := strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(key, "UPSTREAM_"), "_", "-"))
+		if _, err := parseTargetURL(value); err != nil {
+			return nil, fmt.Errorf("%s: %w", key, err)
+		}
+		out[service] = strings.TrimSpace(value)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+// parseTargetURL 校验并规范化上游地址，兼容不带 scheme 的 host:port。
+func parseTargetURL(raw string) (*url.URL, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, fmt.Errorf("empty url")
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	switch u.Scheme {
+	case "ws":
+		u.Scheme = "http"
+	case "wss":
+		u.Scheme = "https"
+	}
+	if u.Host == "" {
+		return nil, fmt.Errorf("missing host in %q", raw)
+	}
+	u.Path = strings.TrimSuffix(u.Path, "/")
+	return u, nil
 }

@@ -1,360 +1,195 @@
 package main
 
 import (
-	"bufio"
-	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
-	"os"
-	"regexp"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
-)
 
-type ctxKey int
+	config "github.com/go-kratos/gateway/api/gateway/config/v1"
+	corsv1 "github.com/go-kratos/gateway/api/gateway/middleware/cors/v1"
+	"google.golang.org/protobuf/types/known/anypb"
+	"google.golang.org/protobuf/types/known/durationpb"
+)
 
 const (
-	ctxKeyTarget ctxKey = iota
-	ctxKeyRoute
-	ctxKeyRequestID
+	proxyTimeout       = 10 * time.Minute
+	streamProxyTimeout = 30 * time.Minute
 )
 
-// Gateway 是 Go 版 API 网关：路由、负载均衡、CORS、可信头治理、请求追踪透传。
-type Gateway struct {
-	cfg            *Config
-	routes         []*compiledRoute
-	resolver       Resolver
-	overrides      map[string]*url.URL // UPSTREAM_* 环境变量，优先级最高
-	staticFallback map[string]*url.URL // Nacos 故障时的 DNS 兜底
-	internalToken  string
-	log            *slog.Logger
-	proxy          *httputil.ReverseProxy
-	transport      *http.Transport
-	startedAt      time.Time
-	fallbackWarn   sync.Map
+// buildGatewayConfig 把我们自己的配置翻译成 go-kratos/gateway 的配置。
+// 路由匹配、负载均衡、服务发现、重试、流式代理全部交给库处理。
+func buildGatewayConfig(cfg *Config) (*config.Gateway, error) {
+	gw := &config.Gateway{
+		Name:    "api-gateway",
+		Version: version,
+	}
+
+	middlewares := []*config.Middleware{
+		{Name: "trusted_headers"},
+		{Name: "request_id"},
+		{Name: "agent_rewrite"},
+		{Name: "logging"},
+	}
+	corsMiddleware, err := buildCORSMiddleware(cfg.CORS)
+	if err != nil {
+		return nil, err
+	}
+	if corsMiddleware != nil {
+		middlewares = append(middlewares, corsMiddleware)
+	}
+	gw.Middlewares = middlewares
+
+	for _, route := range cfg.Routes {
+		for _, pattern := range route.Paths {
+			endpoint, err := buildEndpoint(cfg, route, pattern)
+			if err != nil {
+				return nil, fmt.Errorf("route %q path %q: %w", route.ID, pattern, err)
+			}
+			gw.Endpoints = append(gw.Endpoints, endpoint)
+		}
+	}
+	if len(gw.Endpoints) == 0 {
+		return nil, fmt.Errorf("gateway has no endpoints")
+	}
+	return gw, nil
 }
 
-func NewGateway(cfg *Config, logger *slog.Logger) (*Gateway, error) {
-	routes, err := compileRoutes(cfg.Routes)
+func buildEndpoint(cfg *Config, route RouteConfig, pattern string) (*config.Endpoint, error) {
+	target, err := upstreamTarget(cfg, route.Upstream)
 	if err != nil {
 		return nil, err
 	}
 
-	staticFallback := make(map[string]*url.URL, len(cfg.Upstreams))
-	for name, raw := range cfg.Upstreams {
-		u, err := parseFixedURL(raw)
-		if err != nil {
-			return nil, fmt.Errorf("static upstream %q: %w", name, err)
+	timeout := proxyTimeout
+	stream := route.Stream || route.WebSocket
+	if stream {
+		timeout = streamProxyTimeout
+	}
+
+	return &config.Endpoint{
+		Path:     translatePath(pattern),
+		Protocol: config.Protocol_HTTP,
+		Timeout:  durationpb.New(timeout),
+		Backends: []*config.Backend{{Target: target}},
+		Stream:   stream,
+	}, nil
+}
+
+// upstreamTarget 把 nacos://service / http://host:port 转成网关库的 target。
+// 直连目标使用 host:port；服务发现目标使用 discovery:///service。
+func upstreamTarget(cfg *Config, raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", fmt.Errorf("empty upstream")
+	}
+	if service, ok := strings.CutPrefix(raw, "nacos://"); ok {
+		service = strings.TrimSpace(service)
+		if service == "" {
+			return "", fmt.Errorf("empty nacos service name")
 		}
-		staticFallback[name] = u
-	}
-
-	overrides, err := upstreamOverridesFromEnv()
-	if err != nil {
-		return nil, err
-	}
-
-	var resolver Resolver
-	if cfg.Discovery.Enabled {
-		r, err := newNacosResolver(cfg.Discovery, logger)
-		if err != nil {
-			return nil, err
+		if cfg.Discovery.Enabled {
+			return "discovery:///" + service, nil
 		}
-		resolver = r
-	} else {
-		resolver = newStaticResolver(staticFallback)
+		static, ok := cfg.Upstreams[service]
+		if !ok || strings.TrimSpace(static) == "" {
+			return "", fmt.Errorf("no static upstream for service %q", service)
+		}
+		raw = static
 	}
 
-	token := ""
-	if cfg.Trusted.InternalTokenEnv != "" {
-		token = strings.TrimSpace(os.Getenv(cfg.Trusted.InternalTokenEnv))
-	}
-	if token == "" {
-		logger.Warn("internal token is empty; agent routes will be rejected downstream",
-			"env", cfg.Trusted.InternalTokenEnv)
-	}
-
-	g := &Gateway{
-		cfg:            cfg,
-		routes:         routes,
-		resolver:       resolver,
-		overrides:      overrides,
-		staticFallback: staticFallback,
-		internalToken:  token,
-		log:            logger,
-		startedAt:      time.Now(),
-	}
-
-	g.transport = &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		MaxIdleConns:          256,
-		MaxIdleConnsPerHost:   64,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ExpectContinueTimeout: time.Second,
-	}
-
-	g.proxy = &httputil.ReverseProxy{
-		Rewrite:        g.rewrite,
-		Transport:      g.transport,
-		FlushInterval:  -1, // SSE（/api/agent/diagnosis/stream）逐块下发，不缓冲
-		ModifyResponse: g.modifyResponse,
-		ErrorHandler:   g.proxyError,
-	}
-	return g, nil
-}
-
-func (g *Gateway) Close() {
-	g.transport.CloseIdleConnections()
-}
-
-func (g *Gateway) rewrite(pr *httputil.ProxyRequest) {
-	target, _ := pr.In.Context().Value(ctxKeyTarget).(*url.URL)
-	if target == nil {
-		return
-	}
-	// 这里不能调用 pr.SetURL：它会把 target.Path 与原始路径再拼一次。
-	// 目标路径已在 ServeHTTP 中完成重写，直接覆盖即可。
-	out := pr.Out.URL
-	out.Scheme = target.Scheme
-	out.Host = target.Host
-	out.Path = target.Path
-	out.RawPath = target.RawPath
-	out.RawQuery = target.RawQuery
-
-	// 等价于 Spring 的 PreserveHostHeader：下游看到的 Host 仍是客户端访问的 Host。
-	pr.Out.Host = pr.In.Host
-	pr.SetXForwarded()
-	if _, port, err := net.SplitHostPort(pr.In.Host); err == nil {
-		pr.Out.Header.Set("X-Forwarded-Port", port)
-	} else if pr.In.TLS != nil {
-		pr.Out.Header.Set("X-Forwarded-Port", "443")
-	} else {
-		pr.Out.Header.Set("X-Forwarded-Port", "80")
-	}
-}
-
-func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	start := time.Now()
-	rec := &responseRecorder{ResponseWriter: w, status: http.StatusOK}
-	routeID, upstream := "", ""
-	defer func() { g.logAccess(r, rec, start, routeID, upstream) }()
-
-	reqID := ensureRequestID(r)
-	rec.Header().Set("X-Request-Id", reqID)
-	r.Header.Set("X-Request-Id", reqID)
-	r.Header.Set("Traceparent", ensureTraceparent(r.Header.Get("Traceparent")))
-
-	// 可信头治理：外部传入的一律剥离，agent 路由注入网关持有的内部令牌。
-	r.Header.Del(g.cfg.Trusted.InternalTokenHeader)
-	r.Header.Del(g.cfg.Trusted.TenantHeader)
-	if g.internalToken != "" && g.pathNeedsInternalToken(r.URL.Path) {
-		r.Header.Set(g.cfg.Trusted.InternalTokenHeader, g.internalToken)
-	}
-
-	if !g.handleCORS(rec, r) {
-		return
-	}
-	if g.serveLocal(rec, r) {
-		return
-	}
-
-	rc := g.matchRoute(r.URL.Path)
-	if rc == nil {
-		writeJSON(rec, http.StatusNotFound, map[string]string{
-			"error": "no route",
-			"path":  r.URL.Path,
-		})
-		return
-	}
-	routeID = rc.cfg.ID
-
-	base, err := g.pickUpstream(r.Context(), rc)
+	u, err := parseTargetURL(raw)
 	if err != nil {
-		g.log.Error("no upstream available", "route", rc.cfg.ID, "path", r.URL.Path, "error", err)
-		writeJSON(rec, http.StatusBadGateway, map[string]string{
-			"error":  "no_upstream",
-			"route":  rc.cfg.ID,
-			"detail": err.Error(),
-		})
-		return
+		return "", err
 	}
-	upstream = base.String()
-
-	target := *base
-	target.Path, target.RawPath = joinUpstreamPath(base.Path, rewriteRequestPath(rc.cfg, r.URL.Path))
-	target.RawQuery = r.URL.RawQuery
-
-	ctx := context.WithValue(r.Context(), ctxKeyTarget, &target)
-	ctx = context.WithValue(ctx, ctxKeyRoute, rc)
-	ctx = context.WithValue(ctx, ctxKeyRequestID, reqID)
-	g.proxy.ServeHTTP(rec, r.WithContext(ctx))
+	return u.Host, nil
 }
 
-func (g *Gateway) modifyResponse(resp *http.Response) error {
-	// X-Request-Id 已由 responseRecorder 写入；这里清掉上游可能回传的同名头，
-	// 避免 ReverseProxy 用 Add 合并出重复值。
-	resp.Header.Del("X-Request-Id")
-	return nil
+func buildCORSMiddleware(cfg CORSConfig) (*config.Middleware, error) {
+	hosts := make([]string, 0, len(cfg.AllowedOriginPatterns))
+	seen := make(map[string]bool, len(cfg.AllowedOriginPatterns))
+	for _, origin := range cfg.AllowedOriginPatterns {
+		host := corsHostPattern(origin)
+		if host == "" || seen[host] {
+			continue
+		}
+		seen[host] = true
+		hosts = append(hosts, host)
+	}
+	if len(hosts) == 0 {
+		return nil, nil
+	}
+
+	options := &corsv1.Cors{
+		AllowCredentials: cfg.AllowCredentials,
+		AllowOrigins:     hosts,
+		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowHeaders: []string{
+			"Authorization", "Content-Type", "Accept", "Origin",
+			"X-Requested-With", "X-Request-Id", "Traceparent", "X-Tenant-Id",
+		},
+		MaxAge: durationpb.New(time.Duration(cfg.MaxAgeSec) * time.Second),
+	}
+	packed, err := anypb.New(options)
+	if err != nil {
+		return nil, fmt.Errorf("build cors options: %w", err)
+	}
+	return &config.Middleware{Name: "cors", Options: packed}, nil
 }
 
-func (g *Gateway) proxyError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		g.log.Warn("client canceled request", "path", r.URL.Path, "error", err)
+// outerGateway 在网关库外面加两件事：
+//   - /actuator/* 本地端点（Docker healthcheck 和运维接口）
+//   - 其余请求原样交给网关库
+type outerGateway struct {
+	proxy     http.Handler
+	cfg       *Config
+	discovery *serviceDiscovery
+	startedAt time.Time
+	log       *slog.Logger
+}
+
+func newOuterGateway(proxy http.Handler, cfg *Config, discovery *serviceDiscovery, logger *slog.Logger) http.Handler {
+	g := &outerGateway{
+		proxy:     proxy,
+		cfg:       cfg,
+		discovery: discovery,
+		startedAt: time.Now(),
+		log:       logger,
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/actuator/health", g.health)
+	mux.HandleFunc("/actuator/health/liveness", g.health)
+	mux.HandleFunc("/actuator/health/readiness", g.health)
+	mux.HandleFunc("/actuator/info", g.info)
+	mux.HandleFunc("/actuator/gateway/routes", g.routes)
+	mux.Handle("/", proxy)
+	return mux
+}
+
+func (g *outerGateway) health(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	routeID := ""
-	if rc, ok := r.Context().Value(ctxKeyRoute).(*compiledRoute); ok {
-		routeID = rc.cfg.ID
-	}
-	target := ""
-	if u, ok := r.Context().Value(ctxKeyTarget).(*url.URL); ok {
-		target = u.String()
-	}
-	g.log.Error("upstream request failed",
-		"route", routeID, "upstream", target, "path", r.URL.Path, "error", err)
-	writeJSON(w, http.StatusBadGateway, map[string]string{
-		"error": "upstream_unavailable",
-		"route": routeID,
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":         "UP",
+		"service":        "api-gateway",
+		"implementation": "go-kratos-gateway",
+		"discovery":      g.discovery.Describe(),
+		"uptimeSec":      int(time.Since(g.startedAt).Seconds()),
 	})
 }
 
-func (g *Gateway) matchRoute(path string) *compiledRoute {
-	for _, rc := range g.routes {
-		for _, pattern := range rc.patterns {
-			if matchPath(pattern, path) {
-				return rc
-			}
-		}
-	}
-	return nil
-}
-
-func (g *Gateway) pickUpstream(ctx context.Context, rc *compiledRoute) (*url.URL, error) {
-	if rc.upstream.fixed != nil {
-		return rc.upstream.fixed, nil
-	}
-	service := rc.upstream.service
-	if u, ok := g.overrides[service]; ok {
-		return u, nil
-	}
-
-	urls, err := g.resolver.Resolve(ctx, service)
-	if err != nil {
-		if u, ok := g.staticFallback[service]; ok {
-			if _, loaded := g.fallbackWarn.LoadOrStore(service, time.Now()); !loaded {
-				g.log.Warn("service discovery failed, falling back to static upstream",
-					"service", service, "upstream", u.String(), "error", err)
-			}
-			return u, nil
-		}
-		return nil, err
-	}
-	if len(urls) == 0 {
-		return nil, fmt.Errorf("no instances for service %q", service)
-	}
-	n := rc.rr.Add(1) - 1
-	return urls[n%uint64(len(urls))], nil
-}
-
-func (g *Gateway) pathNeedsInternalToken(path string) bool {
-	for _, prefix := range g.cfg.Trusted.InternalTokenRoutes {
-		if strings.HasPrefix(path, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
-func (g *Gateway) handleCORS(w http.ResponseWriter, r *http.Request) bool {
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return true
-	}
-	preflight := r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != ""
-
-	if !g.originAllowed(origin) {
-		if preflight {
-			writeJSON(w, http.StatusForbidden, map[string]string{
-				"error":  "cors_origin_denied",
-				"origin": origin,
-			})
-			return false
-		}
-		return true // 非预检请求交给浏览器拦截，与 Spring 行为一致
-	}
-
-	h := w.Header()
-	h.Set("Access-Control-Allow-Origin", origin)
-	h.Add("Vary", "Origin")
-	if g.cfg.CORS.AllowCredentials {
-		h.Set("Access-Control-Allow-Credentials", "true")
-	}
-
-	if !preflight {
-		return true
-	}
-	h.Set("Access-Control-Allow-Methods", r.Header.Get("Access-Control-Request-Method"))
-	if requested := r.Header.Get("Access-Control-Request-Headers"); requested != "" {
-		h.Set("Access-Control-Allow-Headers", requested)
-		h.Add("Vary", "Access-Control-Request-Headers")
-	}
-	h.Set("Access-Control-Max-Age", strconv.Itoa(g.cfg.CORS.MaxAgeSec))
-	h.Add("Vary", "Access-Control-Request-Method")
-	w.WriteHeader(http.StatusNoContent)
-	return false
-}
-
-func (g *Gateway) originAllowed(origin string) bool {
-	for _, pattern := range g.cfg.CORS.AllowedOriginPatterns {
-		if matchOriginPattern(pattern, origin) {
-			return true
-		}
-	}
-	return false
-}
-
-// serveLocal 处理网关自身的端点，其余请求全部走代理。
-// 注意 /health 仍按 Spring 配置代理到 case-service，不在这里拦截。
-func (g *Gateway) serveLocal(w http.ResponseWriter, r *http.Request) bool {
-	switch r.URL.Path {
-	case "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness":
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
-			return true
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"status":         "UP",
-			"service":        "api-gateway",
-			"implementation": "go",
-			"discovery":      g.resolver.Describe(),
-			"uptimeSec":      int(time.Since(g.startedAt).Seconds()),
-		})
-		return true
-	case "/actuator/info":
-		writeJSON(w, http.StatusOK, map[string]string{
-			"app":            "api-gateway",
-			"implementation": "go",
-			"version":        version,
-			"go":             runtimeVersion(),
-		})
-		return true
-	case "/actuator/gateway/routes":
-		g.serveRoutes(w)
-		return true
-	}
-	return false
+func (g *outerGateway) info(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{
+		"app":            "api-gateway",
+		"implementation": "go-kratos-gateway",
+		"version":        version,
+		"go":             runtimeVersion(),
+	})
 }
 
 type routeView struct {
@@ -364,98 +199,27 @@ type routeView struct {
 	StripPrefix string   `json:"stripPrefix,omitempty"`
 	AddPrefix   string   `json:"addPrefix,omitempty"`
 	WebSocket   bool     `json:"websocket,omitempty"`
+	Stream      bool     `json:"stream,omitempty"`
 }
 
-func (g *Gateway) serveRoutes(w http.ResponseWriter) {
-	views := make([]routeView, 0, len(g.routes))
-	for _, rc := range g.routes {
+func (g *outerGateway) routes(w http.ResponseWriter, _ *http.Request) {
+	views := make([]routeView, 0, len(g.cfg.Routes))
+	for _, route := range g.cfg.Routes {
 		views = append(views, routeView{
-			ID:          rc.cfg.ID,
-			Paths:       rc.cfg.Paths,
-			Upstream:    rc.cfg.Upstream,
-			StripPrefix: rc.cfg.StripPrefix,
-			AddPrefix:   rc.cfg.AddPrefix,
-			WebSocket:   rc.cfg.WebSocket,
+			ID:          route.ID,
+			Paths:       route.Paths,
+			Upstream:    route.Upstream,
+			StripPrefix: route.StripPrefix,
+			AddPrefix:   route.AddPrefix,
+			WebSocket:   route.WebSocket,
+			Stream:      route.Stream,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"count":     len(views),
-		"discovery": g.resolver.Describe(),
+		"discovery": g.discovery.Describe(),
 		"routes":    views,
 	})
-}
-
-func (g *Gateway) logAccess(r *http.Request, rec *responseRecorder, start time.Time, routeID, upstream string) {
-	status := rec.status
-	if rec.hijacked && status == http.StatusOK {
-		status = http.StatusSwitchingProtocols
-	}
-	attrs := []any{
-		"method", r.Method,
-		"path", r.URL.RequestURI(),
-		"status", status,
-		"duration_ms", time.Since(start).Milliseconds(),
-		"bytes", rec.bytes,
-		"remote", clientIP(r),
-		"route", routeID,
-	}
-	if upstream != "" {
-		attrs = append(attrs, "upstream", upstream)
-	}
-	if id, ok := r.Context().Value(ctxKeyRequestID).(string); ok && id != "" {
-		attrs = append(attrs, "request_id", id)
-	}
-	switch {
-	case status >= 500:
-		g.log.Error("access", attrs...)
-	case status >= 400:
-		g.log.Warn("access", attrs...)
-	default:
-		g.log.Info("access", attrs...)
-	}
-}
-
-type responseRecorder struct {
-	http.ResponseWriter
-	status      int
-	bytes       int64
-	wroteHeader bool
-	hijacked    bool
-}
-
-func (r *responseRecorder) WriteHeader(code int) {
-	if !r.wroteHeader {
-		r.status = code
-		r.wroteHeader = true
-	}
-	r.ResponseWriter.WriteHeader(code)
-}
-
-func (r *responseRecorder) Write(b []byte) (int, error) {
-	if !r.wroteHeader {
-		r.WriteHeader(http.StatusOK)
-	}
-	n, err := r.ResponseWriter.Write(b)
-	r.bytes += int64(n)
-	return n, err
-}
-
-// Unwrap 让 http.ResponseController 能继续取到 Flush / Hijack（WebSocket 必需）。
-func (r *responseRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
-
-func (r *responseRecorder) Flush() {
-	if f, ok := r.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-
-func (r *responseRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	h, ok := r.ResponseWriter.(http.Hijacker)
-	if !ok {
-		return nil, nil, fmt.Errorf("response writer does not support hijacking")
-	}
-	r.hijacked = true
-	return h.Hijack()
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -467,88 +231,4 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
-}
-
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
-var traceparentRe = regexp.MustCompile(`^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$`)
-
-// ensureTraceparent 保留合法的 W3C traceparent，否则生成一个新的。
-// 网关不导出自己的 span，但下游（OTel Java Agent / Python）会把它当成父上下文，
-// 因此 Jaeger 里仍能看到同一条 trace 贯穿 gateway → auth → case → ai。
-func ensureTraceparent(in string) string {
-	in = strings.ToLower(strings.TrimSpace(in))
-	if m := traceparentRe.FindStringSubmatch(in); m != nil {
-		zeroTrace := strings.Repeat("0", 32)
-		zeroSpan := strings.Repeat("0", 16)
-		if m[1] != "ff" && m[2] != zeroTrace && m[3] != zeroSpan {
-			return in
-		}
-	}
-	return "00-" + randomHex(16) + "-" + randomHex(8) + "-01"
-}
-
-func ensureRequestID(r *http.Request) string {
-	if id := strings.TrimSpace(r.Header.Get("X-Request-Id")); validRequestID(id) {
-		return id
-	}
-	return randomHex(8)
-}
-
-// headerContainsToken 判断逗号分隔的头（如 Connection: keep-alive, Upgrade）是否含某个 token。
-func headerContainsToken(h http.Header, name, token string) bool {
-	for _, value := range h.Values(name) {
-		for _, part := range strings.Split(value, ",") {
-			if strings.EqualFold(strings.TrimSpace(part), token) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func validRequestID(id string) bool {
-	if id == "" || len(id) > 128 {
-		return false
-	}
-	for _, c := range id {
-		if c < 0x21 || c > 0x7e {
-			return false
-		}
-	}
-	return true
-}
-
-func randomHex(n int) string {
-	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		return fmt.Sprintf("%0*x", n*2, time.Now().UnixNano())
-	}
-	return hex.EncodeToString(b)
-}
-
-func upstreamOverridesFromEnv() (map[string]*url.URL, error) {
-	out := make(map[string]*url.URL)
-	for _, kv := range os.Environ() {
-		key, value, ok := strings.Cut(kv, "=")
-		if !ok || value == "" || !strings.HasPrefix(key, "UPSTREAM_") {
-			continue
-		}
-		service := strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(key, "UPSTREAM_"), "_", "-"))
-		u, err := parseFixedURL(value)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", key, err)
-		}
-		out[service] = u
-	}
-	if len(out) == 0 {
-		return nil, nil
-	}
-	return out, nil
 }

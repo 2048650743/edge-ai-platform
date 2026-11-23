@@ -18,8 +18,8 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if !cfg.Discovery.Enabled || cfg.Discovery.NacosAddr != "nacos:8848" {
 		t.Errorf("unexpected discovery defaults: %+v", cfg.Discovery)
 	}
-	if len(cfg.Routes) != 19 {
-		t.Errorf("routes = %d, want 19", len(cfg.Routes))
+	if len(cfg.Routes) != 20 {
+		t.Errorf("routes = %d, want 20", len(cfg.Routes))
 	}
 	if !cfg.CORS.AllowCredentials {
 		t.Error("allowCredentials should default to true")

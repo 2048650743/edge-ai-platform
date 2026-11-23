@@ -42,6 +42,14 @@
       "upstream": "nacos://case-service"
     },
     {
+      "id": "agent-service-stream-route",
+      "paths": ["/api/agent/diagnosis/stream"],
+      "upstream": "nacos://agent-service",
+      "stripPrefix": "/api/agent",
+      "addPrefix": "/v1",
+      "stream": true
+    },
+    {
       "id": "agent-service-route",
       "paths": ["/api/agent/**"],
       "upstream": "nacos://agent-service",
@@ -52,7 +60,8 @@
       "id": "agent-service-ws-route",
       "paths": ["/ws/agent/**"],
       "upstream": "nacos://agent-service",
-      "websocket": true
+      "websocket": true,
+      "stream": true
     }
   ],
   "staticUpstreams": {

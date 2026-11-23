@@ -12,8 +12,15 @@ import (
 	"os/signal"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
+
+	"github.com/go-kratos/gateway/client"
+	"github.com/go-kratos/gateway/middleware"
+	_ "github.com/go-kratos/gateway/middleware/cors"
+	_ "github.com/go-kratos/gateway/middleware/logging"
+	"github.com/go-kratos/gateway/proxy"
 )
 
 // version 由 Dockerfile 的 -ldflags "-X main.version=..." 注入。
@@ -25,7 +32,7 @@ func main() {
 		case "-healthcheck", "--healthcheck":
 			os.Exit(healthcheck())
 		case "-version", "--version", "version":
-			fmt.Printf("api-gateway (go) %s %s\n", version, runtime.Version())
+			fmt.Printf("api-gateway (go-kratos-gateway) %s %s\n", version, runtime.Version())
 			return
 		}
 	}
@@ -38,18 +45,39 @@ func main() {
 		logger.Error("load config failed", "error", err)
 		os.Exit(1)
 	}
+	configureTrusted(cfg.Trusted)
+	if cfg.Trusted.InternalTokenEnv != "" && strings.TrimSpace(os.Getenv(cfg.Trusted.InternalTokenEnv)) == "" {
+		logger.Warn("internal token is empty; agent routes will be rejected downstream",
+			"env", cfg.Trusted.InternalTokenEnv)
+	}
 
-	gw, err := NewGateway(cfg, logger)
+	discovery, err := newServiceDiscovery(cfg, logger)
+	if err != nil {
+		logger.Error("initialize discovery failed", "error", err)
+		os.Exit(1)
+	}
+
+	clientFactory := client.NewFactory(discovery)
+	gw, err := proxy.New(clientFactory, middleware.Create)
 	if err != nil {
 		logger.Error("initialize gateway failed", "error", err)
 		os.Exit(1)
 	}
-	defer gw.Close()
+
+	gwCfg, err := buildGatewayConfig(cfg)
+	if err != nil {
+		logger.Error("build gateway config failed", "error", err)
+		os.Exit(1)
+	}
+	if err := gw.Update(client.NewBuildContext(gwCfg), gwCfg); err != nil {
+		logger.Error("apply gateway config failed", "error", err)
+		os.Exit(1)
+	}
 
 	addr := net.JoinHostPort(cfg.Server.Addr, strconv.Itoa(cfg.Server.Port))
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           gw,
+		Handler:           newOuterGateway(gw, cfg, discovery, logger),
 		ReadHeaderTimeout: time.Duration(cfg.Server.ReadHeaderTimeoutSec) * time.Second,
 		IdleTimeout:       time.Duration(cfg.Server.IdleTimeoutSec) * time.Second,
 		// 不设 WriteTimeout：SSE 流式诊断和 WebSocket 长连接需要一直保持。
@@ -57,8 +85,9 @@ func main() {
 
 	logger.Info("api-gateway starting",
 		"addr", addr,
-		"routes", len(gw.routes),
-		"discovery", gw.resolver.Describe(),
+		"routes", len(cfg.Routes),
+		"endpoints", len(gwCfg.Endpoints),
+		"discovery", discovery.Describe(),
 		"cors_origins", cfg.CORS.AllowedOriginPatterns,
 		"version", version,
 	)

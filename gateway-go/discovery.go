@@ -14,116 +14,126 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/go-kratos/kratos/v2/registry"
 )
 
-// Resolver 把逻辑服务名解析为一组真实上游地址。
-type Resolver interface {
-	Resolve(ctx context.Context, service string) ([]*url.URL, error)
-	Describe() string
-}
-
-// staticResolver 直接查静态地址表，适合没有 Nacos 的小规模部署。
-type staticResolver struct {
-	upstreams map[string]*url.URL
-}
-
-func newStaticResolver(upstreams map[string]*url.URL) *staticResolver {
-	return &staticResolver{upstreams: upstreams}
-}
-
-func (s *staticResolver) Describe() string { return "static" }
-
-func (s *staticResolver) Resolve(_ context.Context, service string) ([]*url.URL, error) {
-	u, ok := s.upstreams[service]
-	if !ok || u == nil {
-		return nil, fmt.Errorf("no static upstream for service %q", service)
-	}
-	return []*url.URL{u}, nil
-}
-
-// nacosResolver 使用 Nacos v1 OpenAPI 拉取实例列表：
+// serviceDiscovery 把 Nacos 的实例列表适配成网关库需要的 registry.Discovery。
+// 网关库只依赖 kratos 的 registry 接口，Nacos 细节全部收在这里。
 //
-//	GET /nacos/v1/ns/instance/list?serviceName=xxx&healthyOnly=true
-//
-// Nacos 2.x 仍兼容该接口，且不需要引入 gRPC SDK，保持网关零第三方依赖。
-// 实例列表带 TTL 缓存，拉取失败时继续使用上一次的列表（stale-on-error）。
-type nacosResolver struct {
+// 优先级：UPSTREAM_* 环境变量 > Nacos > staticUpstreams 兜底。
+type serviceDiscovery struct {
+	cfg       DiscoveryConfig
 	base      string
 	namespace string
-	ttl       time.Duration
+	refresh   time.Duration
 	client    *http.Client
 	log       *slog.Logger
-
-	mu      sync.Mutex
-	entries map[string]*nacosEntry
+	static    map[string]string
+	overrides map[string]string
 }
 
-type nacosEntry struct {
-	mu      sync.Mutex
-	urls    []*url.URL
-	expires time.Time
-}
-
-func newNacosResolver(cfg DiscoveryConfig, logger *slog.Logger) (*nacosResolver, error) {
-	base := strings.TrimSpace(cfg.NacosAddr)
-	if base == "" {
-		return nil, fmt.Errorf("nacos address is empty")
-	}
-	if !strings.Contains(base, "://") {
-		base = "http://" + base
-	}
-	u, err := url.Parse(base)
-	if err != nil || u.Host == "" {
-		return nil, fmt.Errorf("invalid nacos address %q", cfg.NacosAddr)
-	}
-	base = strings.TrimSuffix(u.String(), "/")
-
-	ttl := time.Duration(cfg.RefreshSec) * time.Second
-	if ttl <= 0 {
-		ttl = 5 * time.Second
-	}
-
-	return &nacosResolver{
-		base:      base,
-		namespace: strings.TrimSpace(cfg.Namespace),
-		ttl:       ttl,
+func newServiceDiscovery(cfg *Config, logger *slog.Logger) (*serviceDiscovery, error) {
+	d := &serviceDiscovery{
+		cfg:       cfg.Discovery,
+		namespace: strings.TrimSpace(cfg.Discovery.Namespace),
+		refresh:   time.Duration(cfg.Discovery.RefreshSec) * time.Second,
 		client:    &http.Client{Timeout: 3 * time.Second},
 		log:       logger,
-		entries:   make(map[string]*nacosEntry),
-	}, nil
-}
-
-func (n *nacosResolver) Describe() string { return "nacos" }
-
-func (n *nacosResolver) Resolve(ctx context.Context, service string) ([]*url.URL, error) {
-	n.mu.Lock()
-	entry, ok := n.entries[service]
-	if !ok {
-		entry = &nacosEntry{}
-		n.entries[service] = entry
+		static:    cfg.Upstreams,
 	}
-	n.mu.Unlock()
-
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
-
-	if len(entry.urls) > 0 && time.Now().Before(entry.expires) {
-		return entry.urls, nil
+	if d.refresh <= 0 {
+		d.refresh = 5 * time.Second
 	}
 
-	urls, err := n.fetch(ctx, service)
-	if err != nil {
-		if len(entry.urls) > 0 {
-			n.log.Warn("nacos refresh failed, reusing stale instances",
-				"service", service, "count", len(entry.urls), "error", err)
-			return entry.urls, nil
+	if cfg.Discovery.Enabled {
+		base := strings.TrimSpace(cfg.Discovery.NacosAddr)
+		if base == "" {
+			return nil, fmt.Errorf("nacos address is empty")
 		}
+		if !strings.Contains(base, "://") {
+			base = "http://" + base
+		}
+		u, err := url.Parse(base)
+		if err != nil || u.Host == "" {
+			return nil, fmt.Errorf("invalid nacos address %q", cfg.Discovery.NacosAddr)
+		}
+		d.base = strings.TrimSuffix(u.String(), "/")
+	}
+
+	overrides, err := upstreamOverridesFromEnv()
+	if err != nil {
 		return nil, err
 	}
+	d.overrides = overrides
+	return d, nil
+}
 
-	entry.urls = urls
-	entry.expires = time.Now().Add(n.ttl)
+func (d *serviceDiscovery) Describe() string {
+	if d.cfg.Enabled && d.base != "" {
+		return "nacos"
+	}
+	return "static"
+}
+
+func (d *serviceDiscovery) GetService(ctx context.Context, serviceName string) ([]*registry.ServiceInstance, error) {
+	instances, err := d.fetch(ctx, serviceName)
+	if err == nil {
+		return instances, nil
+	}
+	if fallback, ok := d.staticInstances(serviceName); ok {
+		return fallback, nil
+	}
+	return nil, err
+}
+
+func (d *serviceDiscovery) Watch(ctx context.Context, serviceName string) (registry.Watcher, error) {
+	return newServiceWatcher(ctx, d, serviceName), nil
+}
+
+func (d *serviceDiscovery) fetch(ctx context.Context, service string) ([]*registry.ServiceInstance, error) {
+	if raw, ok := d.overrides[service]; ok {
+		return d.instancesFromURL(raw, service)
+	}
+	if !d.cfg.Enabled || d.base == "" {
+		if fallback, ok := d.staticInstances(service); ok {
+			return fallback, nil
+		}
+		return nil, fmt.Errorf("no static upstream for service %q", service)
+	}
+
+	urls, err := d.fetchNacos(ctx, service)
+	if err != nil {
+		return nil, err
+	}
 	return urls, nil
+}
+
+func (d *serviceDiscovery) staticInstances(service string) ([]*registry.ServiceInstance, bool) {
+	raw, ok := d.static[service]
+	if !ok || strings.TrimSpace(raw) == "" {
+		return nil, false
+	}
+	instances, err := d.instancesFromURL(raw, service)
+	if err != nil {
+		return nil, false
+	}
+	return instances, true
+}
+
+func (d *serviceDiscovery) instancesFromURL(raw, service string) ([]*registry.ServiceInstance, error) {
+	u, err := parseTargetURL(raw)
+	if err != nil {
+		return nil, err
+	}
+	endpoint := u.Scheme + "://" + u.Host
+	return []*registry.ServiceInstance{{
+		ID:        service + "-static",
+		Name:      service,
+		Version:   "v1",
+		Metadata:  map[string]string{"weight": "10"},
+		Endpoints: []string{endpoint},
+	}}, nil
 }
 
 type nacosInstanceList struct {
@@ -136,20 +146,20 @@ type nacosInstanceList struct {
 	} `json:"hosts"`
 }
 
-func (n *nacosResolver) fetch(ctx context.Context, service string) ([]*url.URL, error) {
+func (d *serviceDiscovery) fetchNacos(ctx context.Context, service string) ([]*registry.ServiceInstance, error) {
 	q := url.Values{}
 	q.Set("serviceName", service)
 	q.Set("healthyOnly", "true")
-	if n.namespace != "" {
-		q.Set("namespaceId", n.namespace)
+	if d.namespace != "" {
+		q.Set("namespaceId", d.namespace)
 	}
-	endpoint := n.base + "/nacos/v1/ns/instance/list?" + q.Encode()
+	endpoint := d.base + "/nacos/v1/ns/instance/list?" + q.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := n.client.Do(req)
+	resp, err := d.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("nacos request: %w", err)
 	}
@@ -176,12 +186,105 @@ func (n *nacosResolver) fetch(ctx context.Context, service string) ([]*url.URL, 
 	if len(hosts) == 0 {
 		return nil, fmt.Errorf("no healthy instances for service %q", service)
 	}
-	// Nacos 返回顺序不保证稳定，排序后轮询更均匀。
+	// Nacos 返回顺序不保证稳定，排序后再计算 hash，避免无意义更新。
 	sort.Strings(hosts)
 
-	urls := make([]*url.URL, 0, len(hosts))
-	for _, h := range hosts {
-		urls = append(urls, &url.URL{Scheme: "http", Host: h})
+	instances := make([]*registry.ServiceInstance, 0, len(hosts))
+	for _, host := range hosts {
+		instances = append(instances, &registry.ServiceInstance{
+			ID:        service + "-" + host,
+			Name:      service,
+			Version:   "v1",
+			Metadata:  map[string]string{"weight": "10"},
+			Endpoints: []string{"http://" + host},
+		})
 	}
-	return urls, nil
+	return instances, nil
+}
+
+// serviceWatcher 用轮询实现 kratos 的 registry.Watcher。
+// Nacos v1 OpenAPI 没有长连接推送（除非引入 gRPC SDK），但网关只需要秒级感知，
+// 轮询 5 秒足够，而且不增加第三方依赖。
+type serviceWatcher struct {
+	discovery *serviceDiscovery
+	service   string
+	ctx       context.Context
+	cancel    context.CancelFunc
+	ch        chan []*registry.ServiceInstance
+	last      string
+	once      sync.Once
+}
+
+func newServiceWatcher(parent context.Context, d *serviceDiscovery, service string) *serviceWatcher {
+	ctx, cancel := context.WithCancel(parent)
+	w := &serviceWatcher{
+		discovery: d,
+		service:   service,
+		ctx:       ctx,
+		cancel:    cancel,
+		ch:        make(chan []*registry.ServiceInstance, 1),
+	}
+	go w.run()
+	return w
+}
+
+func (w *serviceWatcher) run() {
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	for {
+		select {
+		case <-w.ctx.Done():
+			return
+		case <-timer.C:
+		}
+
+		instances, err := w.discovery.fetch(w.ctx, w.service)
+		if err != nil {
+			w.discovery.log.Warn("service discovery refresh failed",
+				"service", w.service, "error", err)
+			if fallback, ok := w.discovery.staticInstances(w.service); ok {
+				instances = fallback
+			} else {
+				instances = nil
+			}
+		}
+
+		hash := instancesHash(instances)
+		if hash != w.last {
+			w.last = hash
+			select {
+			case w.ch <- instances:
+			case <-w.ctx.Done():
+				return
+			}
+		}
+		timer.Reset(w.discovery.refresh)
+	}
+}
+
+func (w *serviceWatcher) Next() ([]*registry.ServiceInstance, error) {
+	select {
+	case instances := <-w.ch:
+		return instances, nil
+	case <-w.ctx.Done():
+		return nil, w.ctx.Err()
+	}
+}
+
+func (w *serviceWatcher) Stop() error {
+	w.once.Do(w.cancel)
+	return nil
+}
+
+func instancesHash(instances []*registry.ServiceInstance) string {
+	if len(instances) == 0 {
+		return "empty"
+	}
+	sorted := append([]*registry.ServiceInstance(nil), instances...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
+	data, err := json.Marshal(sorted)
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }

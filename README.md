@@ -105,7 +105,7 @@ flowchart TB
 | 层 | 技术 |
 |----|------|
 | 前端 | Vue 3.5、Pinia、Vue Router、Vite、ECharts、Element Plus |
-| 网关 | Go 1.22+（零第三方依赖）、Nacos 服务发现、CORS、可信头治理 |
+| 网关 | Go 1.23+、go-kratos/gateway、Nacos 服务发现、CORS、可信头治理 |
 | 业务服务 | Spring Boot 3、MyBatis-Plus（租户插件）、Spring Security、Feign、Sentinel、Nacos |
 | AI 智能体 | Python 3.12、FastAPI、LangGraph、LangChain、LangChain-Postgres（pgvector）、BGE Embedding/Reranker、MCP |
 | 推理服务 | PyTorch、1D-CNN 心电分类模型 |
