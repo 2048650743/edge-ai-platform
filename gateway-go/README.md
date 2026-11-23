@@ -1,168 +1,151 @@
-# gateway-go — Go 版 API 网关
+# gateway-go — 极简 API 网关
 
-原 `api-gateway`（Spring Cloud Gateway）已删除，网关由 Go 单二进制接管。
+用 **Go 标准库**写的 API 网关：两个文件、零第三方依赖、单个静态二进制。
 
-路由、负载均衡、重试、流式代理交给 [`go-kratos/gateway`](https://github.com/go-kratos/gateway)，
-我们只保留 Nacos 适配、可信头治理、CORS 配置和 Actuator 端点等业务胶水。
-路由表、CORS、可信头、WebSocket、SSE 与旧 Java 版保持同一语义。
+它的职责只有四件：
 
-| | Java 版 | Go 版 |
-|---|---|---|
-| 产物 | JRE + fat jar | 单个静态二进制 |
-| 本机二进制 | — | 约 14 MB |
-| 容器镜像 | 数百 MB（Maven + JRE 基础镜像） | 约 15 MB（scratch） |
-| 启动 | 20–40 秒（冷启动） | 毫秒级 |
-| 网关核心 | Spring Cloud Gateway | go-kratos/gateway（库） |
-| 自有代码 | 过滤器 + yml | 配置转换 + Nacos 适配 + 中间件 |
+1. 按路由表把请求转发给对应服务（`httputil.ReverseProxy`）
+2. 从 Nacos 取服务实例地址（取不到就退回静态地址）
+3. 处理 CORS 预检
+4. 剥离客户端伪造的可信头，只给 agent 路由注入内部令牌
 
-## 功能对照
+负载均衡、重试、熔断这些不在这里做——由 Compose 里的单实例服务或后续基础设施承担，
+保持代码短、逻辑直白、便于讲解。
 
-| 能力 | Java 实现 | Go 实现 |
-|---|---|---|
-| 路由匹配 | `Path=` + Ant 风格 | 把 `*` / `**` 转成 gorilla/mux 模式，顺序与 yml 完全一致 |
-| 服务发现 | Nacos Discovery + LoadBalancer | Nacos v1 OpenAPI 适配成 kratos `registry.Discovery`；故障时回退静态地址 |
-| 负载均衡 | 轮询 | 库内置 p2c 选择器 |
-| CORS | `globalcors` + `allowedOriginPatterns` | 库内置 CORS 中间件，按 Hostname 匹配 |
-| 可信头治理 | `TrustedHeaderFilter` | 自定义 RoundTripper：剥离 `X-Internal-Token`/`X-Tenant-Id`，仅 agent 路由注入 |
-| 路径重写 | `RewritePath=/api/agent/…, /v1/…` | 自定义 `agent_rewrite` 中间件 |
-| WebSocket | `lb:ws://agent-service` | 库的 `stream: true` 端点，101 升级原样透传 |
-| SSE 流式 | 原样透传 | 库的 `stream: true` + `FlushInterval=-1`，逐块下发 |
-| PreserveHostHeader | 默认过滤器 | 库默认保持客户端 Host |
-| 追踪 | OTel Java Agent | 自定义中间件透传/生成 W3C `traceparent` |
-| 健康检查 | Actuator | `/actuator/health`，并内置 `-healthcheck`（镜像无需 curl） |
-| 日志 | logback 文件 | 库内置访问日志 + slog 结构化日志输出 stdout |
-
-## 目录结构
+## 代码结构
 
 ```
 gateway-go/
-├── main.go          # 启动、优雅退出、-healthcheck / -version
-├── config.go        # 默认配置（路由表、CORS、上游）+ JSON/环境变量覆盖
-├── paths.go         # Spring 路径模式 → gorilla/mux；agent 路径重写
-├── discovery.go     # Nacos v1 OpenAPI → kratos registry.Discovery（轮询 watch）
-├── gateway.go       # 配置转换、CORS、Actuator 本地端点
-├── middleware.go    # 可信头、request-id/traceparent、agent 路径重写中间件
-├── *_test.go        # 路由/代理/WebSocket/SSE/CORS/发现的测试
-├── Dockerfile       # scratch 镜像
-└── config.example.json
+├── main.go        # 配置、路由表、启动、健康检查
+├── proxy.go       # 转发、路由匹配、CORS、可信头、Nacos 解析
+├── gateway_test.go
+└── Dockerfile     # scratch 镜像
 ```
 
-## 快速开始
+生产代码约 600 行（含注释），其中：
 
-要求 Go 1.23+。
+| 部分 | 大约行数 |
+|---|---|
+| 路由表 + 默认配置 | 120 |
+| Nacos 解析（带缓存 / 静态回退） | 150 |
+| 转发 + 路由匹配 + 路径重写 | 90 |
+| CORS + 可信头 | 70 |
+| 启动 / 健康检查 | 100 |
 
-### 1. 本地 + Nacos（推荐，和 Java 服务一致）
+## 路由表
 
-根目录一键脚本会启动 5 个 Java 服务 + Go 网关（监听 `:8080`）：
+路由按声明顺序匹配，第一条命中即生效。和原 Spring Cloud Gateway 的
+`application.yml` 一一对应。
 
-```powershell
-.\start-dev.ps1
-```
+| 前缀 | 上游服务 | 说明 |
+|---|---|---|
+| `/api/auth/**` | auth-service | |
+| `/api/reviews/**` | review-service | |
+| `/api/cases/alerts`、`/api/cases/alerts/**` | case-service | 必须先于 `/api/cases/**` |
+| `/api/cases/trends/**`、`/api/cases/clusters`、`/api/cases/models/**` | analytics-service | |
+| `/api/cases/*/report`、`/api/cases/*/signal`、`/api/cases/*/explain`、`/api/cases/*` | case-service | 单段通配 |
+| `/api/cases/**` | case-service | |
+| `/api/patients/**`、`/api/devices/**`、`/api/collections/**`、`/api/advice/**`、`/api/feedback/**`、`/api/followups/**`、`/api/diagnosis/**`、`/api/worklist/**` | case-service | |
+| `/health` | case-service | |
+| `/api/agent/**` | agent-service | 转发前把 `/api/agent` 换成 `/v1` |
+| `/ws/agent/**` | agent-service | WebSocket |
 
-也可以手动只跑网关：
+路径匹配支持三种写法：
 
-```powershell
-cd gateway-go
-$env:NACOS_SERVER_ADDR = "127.0.0.1:8848"
-$env:INTERNAL_TOKEN   = "dev-internal-token-2026"
-go run .
-```
+- `/x/**`：前缀，匹配 `/x` 和 `/x/...`
+- `/x/*`：单个路径段
+- `/x`：精确匹配
 
-Vite 前端的 `/api`、`/health` 代理无需改动。
+## 服务地址从哪来
 
-### 2. 本地不用 Nacos（直连本机 Java 服务）
+优先级从高到低：
 
-```powershell
-cd gateway-go
-$env:NACOS_DISCOVERY_ENABLED = "false"
-$env:UPSTREAM_AUTH_SERVICE      = "http://127.0.0.1:8082"
-$env:UPSTREAM_CASE_SERVICE      = "http://127.0.0.1:8081"
-$env:UPSTREAM_REVIEW_SERVICE    = "http://127.0.0.1:8083"
-$env:UPSTREAM_ANALYTICS_SERVICE = "http://127.0.0.1:8084"
-$env:UPSTREAM_AGENT_SERVICE     = "http://127.0.0.1:8001"
-$env:INTERNAL_TOKEN = "dev-internal-token-2026"
-go run .
-```
+1. `UPSTREAM_*` 环境变量（本地开发最方便）
+2. Nacos 实例列表
+3. 代码里的静态地址（Compose 服务名）
 
-> `UPSTREAM_<服务名>` 优先级最高，服务名中的 `-` 写成 `_`，例如 `case-service` → `UPSTREAM_CASE_SERVICE`。
-
-### 3. Docker 部署（compose 已默认使用 Go 网关）
+例如：
 
 ```bash
-docker compose up -d --build api-gateway
-docker compose logs -f api-gateway
-curl http://localhost:18080/actuator/health
+# 把 auth-service 指到本机 8082
+UPSTREAM_AUTH_SERVICE=http://127.0.0.1:8082
 ```
 
-服务名、容器名、宿主机端口（`18080 -> 8080`）与原 Java 版完全一致，前端和其它服务无感知。
+Nacos 用 v1 OpenAPI：
 
-## 配置
-
-默认路由表内置在 `config.go`，迁移自原 Spring Cloud Gateway 配置（包括 `/api/cases/alerts`、`/api/cases/trends/**` 这类先于通配路由的细节顺序）。
-
-需要改路由时，复制 `config.example.json`，用 `GATEWAY_CONFIG` 指向它；JSON 只需写要覆盖的字段。
-
-```json
-{
-  "cors": { "allowedOriginPatterns": ["https://admin.example.com"] },
-  "routes": [
-    {
-      "id": "agent-service-route",
-      "paths": ["/api/agent/**"],
-      "upstream": "nacos://agent-service",
-      "stripPrefix": "/api/agent",
-      "addPrefix": "/v1"
-    }
-  ]
-}
+```
+GET /nacos/v1/ns/instance/list?serviceName=auth-service&healthyOnly=true
 ```
 
-### 环境变量
+结果缓存 `NACOS_REFRESH_SEC` 秒；Nacos 抖动时先用旧结果，没有旧结果再退回静态地址。
+
+## 环境变量
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `GATEWAY_ADDR` | 空（全部网卡） | 监听地址 |
 | `GATEWAY_PORT` | `8080` | 监听端口 |
-| `GATEWAY_CONFIG` | 空 | JSON 配置文件路径 |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:3000,http://localhost:8081` | 逗号分隔，支持 `*` 通配 |
-| `CORS_ALLOW_CREDENTIALS` | `true` | 是否允许携带凭证 |
-| `NACOS_SERVER_ADDR` | `nacos:8848` | Nacos 地址，可不带 `http://` |
+| `GATEWAY_ADDR` | 空（全部网卡） | 监听地址 |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:3000,http://localhost:8081` | 逗号分隔 |
+| `NACOS_SERVER_ADDR` | `nacos:8848` | Nacos 地址 |
 | `NACOS_NAMESPACE` | 空 | Nacos 命名空间 |
-| `NACOS_DISCOVERY_ENABLED` | `true` | `false` 时使用静态地址表 |
-| `NACOS_REFRESH_SEC` | `5` | 实例列表缓存时间 |
-| `UPSTREAM_<SERVICE>` | — | 覆盖某个服务的上游地址，优先级最高 |
-| `INTERNAL_TOKEN` | 空 | 注入 `/api/agent/**`、`/ws/agent/**` 的内部令牌 |
+| `NACOS_DISCOVERY_ENABLED` | `true` | `false` 时只用静态地址 |
+| `NACOS_REFRESH_SEC` | `5` | 实例缓存时间 |
+| `INTERNAL_TOKEN` | 空 | 注入给 agent 路由的内部令牌 |
+| `UPSTREAM_<服务名>` | — | 直接指定某个服务的地址 |
 
-服务端兜底地址（Nacos 不可达时使用）默认是 compose 内的服务名：
-`auth-service:8082`、`case-service:8081`、`review-service:8083`、`analytics-service:8084`、`report-service:8085`、`agent-service:8001`。
+## 接口
 
-### 调试端点
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/actuator/health` | 健康检查，返回 `{"status":"UP"}` |
+| `-healthcheck` | 命令行参数 | 容器健康检查，无需 curl |
 
-| 路径 | 用途 |
-|---|---|
-| `GET /actuator/health` | 存活检查 |
-| `GET /actuator/info` | 版本信息 |
-| `GET /actuator/gateway/routes` | 当前生效的路由表（排查路由问题很省事） |
+## 可信头规则
 
-注意 `/health` 仍按 Java 配置代理到 `case-service`，没有改动其含义。
+- 所有请求：删除 `X-Internal-Token` 和 `X-Tenant-Id`（防止外部伪造）
+- `/api/agent/**`、`/ws/agent/**`：注入网关持有的 `INTERNAL_TOKEN`
+- 其余请求：不带内部令牌
 
-## 测试
+这等价于原 Java 的 `TrustedHeaderFilter`。
+
+## 本地运行
+
+要求 Go 1.23+。
 
 ```bash
-cd gateway-go
-go vet ./...
-go test ./...
-go test -race ./...   # 需要 cgo/gcc
+# 只用静态地址
+NACOS_DISCOVERY_ENABLED=false go run .
+
+# 连本机 Nacos
+NACOS_SERVER_ADDR=127.0.0.1:8848 go run .
 ```
 
-覆盖了：路径模式转换、agent 路径重写、可信头剥离/注入、`traceparent` 透传、
-CORS 预检、Nacos 实例解析与静态回退、Actuator 健康检查、真实代理链路（HTTP/SSE/WebSocket）。
+```bash
+go test ./...
+```
 
-## 与已删除的 Java 版的差异（供对照）
+测试覆盖：路径匹配、路径重写、CORS 白名单、Nacos 解析与静态回退、
+可信头剥离/注入、真实转发链路（含 SSE 逐块下发和 WebSocket 101 升级）。
 
-- **不向 Nacos 注册自身**：网关只做客户端，仓库里没有服务依赖它的注册信息。
-- **不读取 Nacos 配置中心**：Java 版的 `optional:nacos:api-gateway.yaml` 在本仓库没有发布任何配置，路由改由内置表 + JSON 覆盖。
-- **未实现 Nacos 鉴权 / 自定义分组**：当前 compose 里 `NACOS_AUTH_ENABLE=false` 且使用 `DEFAULT_GROUP`；若开启鉴权，需要在 `discovery` 配置里补用户名密码。
-- **不导出自身 OTel span**：只生成/透传 `traceparent`，下游仍能串起同一条 trace；网关库自带 Prometheus `/metrics`，需要时可直接抓取。
-- **限流仍在 agent-service**：Java 网关本身没有限流配置，README 里的“Redis 限流”指的是 agent-service 的滑动窗口。
-- **日志写 stdout**：不再生成 `logs/api-gateway.log`，容器场景用 `docker logs` 更直接。
+## 部署
+
+```bash
+docker build -t api-gateway .
+```
+
+镜像基于 `scratch`，只包含一个静态二进制和证书，约 15 MB，启动毫秒级。
+
+## 与旧 Java 版本对比
+
+| | 旧 Java（Spring Cloud Gateway） | 现在（Go 标准库） |
+|---|---|---|
+| 代码 | 127 行 yml + 65 行 Filter + 74 行 pom | 2 个 Go 文件 |
+| 依赖 | Spring Boot/Cloud、Nacos Starter | 标准库 |
+| 启动 | 20–40 秒 | 毫秒级 |
+| 镜像 | 数百 MB | 约 15 MB |
+| 路由 | yml 声明 | 代码里的路由表 |
+| 服务发现 | Nacos Starter | 80 行 Nacos 轮询 |
+| CORS / 可信头 | 框架 + Filter | 70 行中间件 |
+
+代码看起来比 Java 的 yml 多，是因为“配置”和“服务发现”在 Java 里由框架隐藏，
+这里显式写出来了；好处是每一行都能讲清楚，且运行时不背 JVM 的包袱。

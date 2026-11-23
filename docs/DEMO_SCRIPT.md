@@ -211,7 +211,7 @@ $t = (Invoke-RestMethod http://localhost:8080/api/auth/login -Method Post -Conte
 4. 展开 trace 瀑布图
 
 **预期**
-- 一条 trace 包含 3 个服务、40+ 个 span：`auth-service（鉴权/患者解析）→ case-service → ai-inference-service`（网关已改为 Go 版，只透传 traceparent，不产生自己的 span）
+- 一条 trace 包含 3 个服务、40+ 个 span：`auth-service（鉴权/患者解析）→ case-service → ai-inference-service`（网关为 Go 版，不参与追踪，trace 从 auth-service 开始）
 - 每个 span 有耗时；能看到 Feign 调用、JDBC、Redis 的子 span
 
 **话术**

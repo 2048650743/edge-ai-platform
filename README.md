@@ -105,7 +105,7 @@ flowchart TB
 | 层 | 技术 |
 |----|------|
 | 前端 | Vue 3.5、Pinia、Vue Router、Vite、ECharts、Element Plus |
-| 网关 | Go 1.23+、go-kratos/gateway、Nacos 服务发现、CORS、可信头治理 |
+| 网关 | Go 1.23+（标准库）、Nacos 服务发现、CORS、可信头治理 |
 | 业务服务 | Spring Boot 3、MyBatis-Plus（租户插件）、Spring Security、Feign、Sentinel、Nacos |
 | AI 智能体 | Python 3.12、FastAPI、LangGraph、LangChain、LangChain-Postgres（pgvector）、BGE Embedding/Reranker、MCP |
 | 推理服务 | PyTorch、1D-CNN 心电分类模型 |
@@ -268,8 +268,8 @@ powershell -File scripts/dev-up.ps1
 > **链路追踪**：本机模式已接通 OpenTelemetry → Jaeger。`scripts/dev-up.ps1` 检测到
 > `scripts/otel-javaagent.jar` 会自动给 5 个 Java 服务挂 OTel Java Agent（未入库，脚本头部注释有下载命令），
 > Python 服务通过 `.env` 的 `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317` 上报；
-> 网关为 Go 版，只透传 W3C `traceparent`（不导出自身 span），
-> 因此 http://localhost:16686 里 trace 从 auth-service 开始，但仍与网关同一条 trace id。
+> 网关为 Go 版，不生成也不注入追踪头（若客户端带了 `traceparent` 会原样透传），
+> 因此 http://localhost:16686 里 trace 从 auth-service 开始。
 >
 > **答辩演示**：操作手册见 `docs/DEMO_SCRIPT.md`，演示用心电样例在 `docs/demo-assets/`
 > （由 `python scripts/make-demo-ecg.py` 从 MIT-BIH SVDB 记录可复现生成）。

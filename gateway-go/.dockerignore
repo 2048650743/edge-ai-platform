@@ -2,6 +2,5 @@
 .git
 .gitignore
 README.md
-config.example.json
 *_test.go
 *.md
