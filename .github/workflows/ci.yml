@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [api-gateway, auth-service, case-service, review-service, analytics-service, report-service]
+        service: [auth-service, case-service, review-service, analytics-service, report-service]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -54,6 +54,25 @@ jobs:
       - name: Compile
         working-directory: ${{ matrix.service }}
         run: mvn -B -q -DskipTests compile
+
+  gateway-go:
+    name: gateway-go
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: gateway-go/go.mod
+          cache: false
+      - name: Vet
+        working-directory: gateway-go
+        run: go vet ./...
+      - name: Test
+        working-directory: gateway-go
+        run: go test ./...
+      - name: Build
+        working-directory: gateway-go
+        run: go build -trimpath -ldflags="-s -w" -o /tmp/gateway .
 
   compose-validate:
     name: docker compose config

@@ -61,7 +61,7 @@ flowchart TB
     end
 
     subgraph Gateway["接入层"]
-        GW["api-gateway<br/>:18080 · JWT 鉴权 · 路由 · 限流"]
+        GW["api-gateway<br/>:18080 · Go · 路由 · CORS · 可信头"]
     end
 
     subgraph Business["业务微服务（Spring Boot）"]
@@ -105,7 +105,7 @@ flowchart TB
 | 层 | 技术 |
 |----|------|
 | 前端 | Vue 3.5、Pinia、Vue Router、Vite、ECharts、Element Plus |
-| 网关 | Spring Cloud Gateway、JWT、Redis 限流 |
+| 网关 | Go 1.22+（零第三方依赖）、Nacos 服务发现、CORS、可信头治理 |
 | 业务服务 | Spring Boot 3、MyBatis-Plus（租户插件）、Spring Security、Feign、Sentinel、Nacos |
 | AI 智能体 | Python 3.12、FastAPI、LangGraph、LangChain、LangChain-Postgres（pgvector）、BGE Embedding/Reranker、MCP |
 | 推理服务 | PyTorch、1D-CNN 心电分类模型 |
@@ -118,7 +118,7 @@ flowchart TB
 
 ```
 edge-ai-platform/
-├── api-gateway/            # 网关：鉴权、路由、限流
+├── gateway-go/             # 网关（Go）：路由、CORS、可信头、服务发现
 ├── auth-service/           # 认证与 RBAC（Spring Security + JWT）
 ├── case-service/           # 病例、心电信号、医嘱闭环
 ├── review-service/         # 人工复核
@@ -200,7 +200,7 @@ docker compose down -v       # 删除容器与数据（谨慎）
 | 服务 | 容器名 | 宿主机端口 | 说明 |
 |------|--------|-----------|------|
 | web-app | fhg-web | 5173 | Nginx 托管前端，反代网关 |
-| api-gateway | fhg-gateway | 18080 | 统一入口 |
+| api-gateway | fhg-gateway | 18080 | 统一入口（Go） |
 | case-service | fhg-case | 18081 | |
 | auth-service | fhg-auth | 18082 | |
 | review-service | fhg-review | 18083 | |
@@ -255,7 +255,7 @@ powershell -File scripts/dev-up.ps1
 | 服务 | 本机端口 |
 |---|---|
 | web-app（Vite） | 3000 |
-| api-gateway | 8080 |
+| api-gateway（Go） | 8080 |
 | case / auth / review / analytics / report | 8081 / 8082 / 8083 / 8084 / 8085 |
 | ai-inference / agent-service | 8000 / 8001 |
 | Nacos / Postgres / Redis / Mongo / RabbitMQ | 8848 / 5432 / 6379 / 27017 / 5672 |
@@ -266,9 +266,10 @@ powershell -File scripts/dev-up.ps1
 不再使用项目内的 `docker-compose.dev.yml`（已删除）。
 
 > **链路追踪**：本机模式已接通 OpenTelemetry → Jaeger。`scripts/dev-up.ps1` 检测到
-> `scripts/otel-javaagent.jar` 会自动给 6 个 Java 服务挂 OTel Java Agent（未入库，脚本头部注释有下载命令），
+> `scripts/otel-javaagent.jar` 会自动给 5 个 Java 服务挂 OTel Java Agent（未入库，脚本头部注释有下载命令），
 > Python 服务通过 `.env` 的 `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317` 上报；
-> 一次诊断可在 http://localhost:16686 看到 gateway → auth → case → ai-inference 的完整 trace。
+> 网关为 Go 版，只透传 W3C `traceparent`（不导出自身 span），
+> 因此 http://localhost:16686 里 trace 从 auth-service 开始，但仍与网关同一条 trace id。
 >
 > **答辩演示**：操作手册见 `docs/DEMO_SCRIPT.md`，演示用心电样例在 `docs/demo-assets/`
 > （由 `python scripts/make-demo-ecg.py` 从 MIT-BIH SVDB 记录可复现生成）。
@@ -278,7 +279,7 @@ powershell -File scripts/dev-up.ps1
 <details>
 <summary>启动后前端 502 / 网关 503？</summary>
 
-Java 服务冷启动需要 20-40 秒，等 Nacos 中出现全部实例后再访问。用 `docker compose ps` 查看健康状态，或 `docker compose logs -f api-gateway` 观察。
+Java 服务冷启动需要 20-40 秒，等 Nacos 中出现全部实例后再访问（Go 网关本身秒级就绪）。用 `docker compose ps` 查看健康状态，或 `docker compose logs -f api-gateway` 观察。
 </details>
 
 <details>
@@ -328,7 +329,7 @@ cd web-app && npm run test
 - [x] 全服务 healthcheck + 启动顺序治理（17 服务中 15 个带探针，依赖改为 healthy 就绪）
 - [x] 安全加固：匿名接口收敛（review/report/analytics 改 authenticated + 内部令牌认证）、统一 JWT 密钥策略（全部 fail-fast）
 - [x] 清理遗留调试代码（agent-service / web-app 的 7777 打点）
-- [x] 单元测试转绿（`pytest` 6 passed）+ GitHub Actions CI（Python / Vue / Java / compose 校验）
+- [x] 单元测试转绿（`pytest` 6 passed）+ GitHub Actions CI（Python / Vue / Java / Go / compose 校验）
 - [ ] 前端组件拆分（Dashboard 1300 行 → 组合式函数）
 - [ ] 集成测试：诊断全链路 e2e
 

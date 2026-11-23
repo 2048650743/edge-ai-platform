@@ -1,0 +1,7 @@
+# 构建上下文只保留源码
+.git
+.gitignore
+README.md
+config.example.json
+*_test.go
+*.md

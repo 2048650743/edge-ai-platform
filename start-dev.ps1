@@ -122,16 +122,15 @@ if (-not $SkipInfra) {
 #  第2步: 启动 Java 微服务 (使用 dev profile)
 # ============================================================
 if (-not $SkipServices) {
-    Write-Step "Step 2/4: Starting Java microservices (dev profile)"
+    Write-Step "Step 2/4: Starting backend services (Java + Go gateway)"
 
-    # Java 服务列表 (按依赖顺序: auth -> case -> review -> analytics -> report -> gateway)
+    # Java 服务列表 (按依赖顺序: auth -> case -> review -> analytics -> report)
     $javaServices = @(
         @{ Name = "auth-service";       Dir = "auth-service";       Port = 8082 },
         @{ Name = "case-service";       Dir = "case-service";       Port = 8081 },
         @{ Name = "review-service";     Dir = "review-service";     Port = 8083 },
         @{ Name = "analytics-service";  Dir = "analytics-service";  Port = 8084 },
-        @{ Name = "report-service";     Dir = "report-service";     Port = 8085 },
-        @{ Name = "api-gateway";        Dir = "api-gateway";        Port = 8080 }
+        @{ Name = "report-service";     Dir = "report-service";     Port = 8085 }
     )
 
     # 安全环境变量：优先取环境变量，其次根目录 .env，最后才用本地开发默认值
@@ -162,6 +161,17 @@ if (-not $SkipServices) {
             -RedirectStandardOutput (Join-Path $svcPath "stdout.log") `
             -RedirectStandardError (Join-Path $svcPath "stderr.log")
     }
+
+    # 网关（Go）：监听 8080，与服务发现共用本机 Nacos
+    $goGatewayPath = Join-Path $ProjectRoot "gateway-go"
+    Write-Info "Starting Go api-gateway on port 8080 (Nacos 127.0.0.1:8848)..."
+    $env:NACOS_SERVER_ADDR = "127.0.0.1:8848"
+    Start-Process -FilePath "go" `
+        -ArgumentList "run", "." `
+        -WorkingDirectory $goGatewayPath `
+        -WindowStyle Minimized `
+        -RedirectStandardOutput (Join-Path $goGatewayPath "stdout.log") `
+        -RedirectStandardError (Join-Path $goGatewayPath "stderr.log")
 
     Write-Info "Java services starting in background. Logs: <service>/stdout.log, <service>/stderr.log"
 } else {
@@ -291,4 +301,4 @@ Write-Host ""
 Write-Host "Useful commands:" -ForegroundColor Yellow
 Write-Host "  Stop infrastructure:  run 'docker compose stop' in C:\Machines\Docker\stacks\docker-services\<each>" -ForegroundColor Gray
 Write-Host "  View Docker logs:     docker logs -f dev-nacos" -ForegroundColor Gray
-Write-Host "  Stop all Java procs:  Get-Process java | Stop-Process" -ForegroundColor Gray
+Write-Host "  Stop backend procs:   Get-Process java,gateway,gateway-go -ErrorAction SilentlyContinue | Stop-Process" -ForegroundColor Gray

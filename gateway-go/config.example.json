@@ -1,0 +1,66 @@
+{
+  "server": {
+    "addr": "",
+    "port": 8080,
+    "readHeaderTimeoutSec": 10,
+    "idleTimeoutSec": 120,
+    "shutdownTimeoutSec": 15
+  },
+  "cors": {
+    "allowedOriginPatterns": [
+      "http://localhost:5173",
+      "http://localhost:3000",
+      "https://admin.example.com"
+    ],
+    "allowCredentials": true,
+    "maxAgeSec": 1800
+  },
+  "discovery": {
+    "nacosAddr": "nacos:8848",
+    "namespace": "",
+    "enabled": true,
+    "refreshSec": 5
+  },
+  "trustedHeaders": {
+    "internalTokenHeader": "X-Internal-Token",
+    "tenantHeader": "X-Tenant-Id",
+    "internalTokenEnv": "INTERNAL_TOKEN",
+    "internalTokenRoutes": [
+      "/api/agent/",
+      "/ws/agent/"
+    ]
+  },
+  "routes": [
+    {
+      "id": "auth-service-route",
+      "paths": ["/api/auth/**"],
+      "upstream": "nacos://auth-service"
+    },
+    {
+      "id": "case-service-route",
+      "paths": ["/api/cases/**", "/api/patients/**"],
+      "upstream": "nacos://case-service"
+    },
+    {
+      "id": "agent-service-route",
+      "paths": ["/api/agent/**"],
+      "upstream": "nacos://agent-service",
+      "stripPrefix": "/api/agent",
+      "addPrefix": "/v1"
+    },
+    {
+      "id": "agent-service-ws-route",
+      "paths": ["/ws/agent/**"],
+      "upstream": "nacos://agent-service",
+      "websocket": true
+    }
+  ],
+  "staticUpstreams": {
+    "auth-service": "http://auth-service:8082",
+    "case-service": "http://case-service:8081",
+    "review-service": "http://review-service:8083",
+    "analytics-service": "http://analytics-service:8084",
+    "report-service": "http://report-service:8085",
+    "agent-service": "http://agent-service:8001"
+  }
+}

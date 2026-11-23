@@ -206,12 +206,12 @@ $t = (Invoke-RestMethod http://localhost:8080/api/auth/login -Method Post -Conte
 
 **操作**
 1. 切到浏览器标签 http://localhost:16686
-2. Service 选 `api-gateway` → Operation `all` → 点「Find Traces」
+2. Service 选 `auth-service` → Operation `all` → 点「Find Traces」
 3. 点最新一条（就是刚才 S5 的诊断请求，或 S2 的登录）
 4. 展开 trace 瀑布图
 
 **预期**
-- 一条 trace 包含 4 个服务、40+ 个 span：`api-gateway → auth-service（鉴权/患者解析）→ case-service → ai-inference-service`
+- 一条 trace 包含 3 个服务、40+ 个 span：`auth-service（鉴权/患者解析）→ case-service → ai-inference-service`（网关已改为 Go 版，只透传 traceparent，不产生自己的 span）
 - 每个 span 有耗时；能看到 Feign 调用、JDBC、Redis 的子 span
 
 **话术**
@@ -220,7 +220,7 @@ $t = (Invoke-RestMethod http://localhost:8080/api/auth/login -Method Post -Conte
 > "排查线上问题就靠它 —— 比如刚才 50ms 推理里，模型占多少、网络占多少，直接看。"
 
 **失败应对**
-- 列表为空：Service 选错（选 api-gateway 不是 jaeger-all-in-one）；时间范围设 Last 1 Hour
+- 列表为空：Service 选错（选 auth-service 不是 jaeger-all-in-one）；时间范围设 Last 1 Hour
 - 完全没有服务：trace 上报断了 → 不要纠缠，跳过本步（说"链路追踪在日志里有记录"）
 - Jaeger 打不开（16686 不通）：`cd C:\Machines\Docker\stacks\docker-services\observability && docker compose up -d` 重起（10s）
 
@@ -229,7 +229,7 @@ $t = (Invoke-RestMethod http://localhost:8080/api/auth/login -Method Post -Conte
 ### S8 收尾（15s）
 
 **话术**
-> "工程化方面：GitHub Actions CI（Python/Vue/Java 编译 + 两套 compose 校验）、agent-service 单测全绿、全服务 healthcheck、多租户 SQL 级隔离、JWT + 内部令牌 + 登录防爆破、Saga 补偿与幂等。代码已开源，README 里有完整部署说明。以上。"
+> "工程化方面：GitHub Actions CI（Python/Vue/Java/Go 编译测试 + compose 校验）、agent-service 单测全绿、全服务 healthcheck、多租户 SQL 级隔离、JWT + 内部令牌 + 登录防爆破、Saga 补偿与幂等。代码已开源，README 里有完整部署说明。以上。"
 
 ---
 
@@ -241,7 +241,7 @@ $t = (Invoke-RestMethod http://localhost:8080/api/auth/login -Method Post -Conte
 - [ ] 历史诊断 ≥ 30 条；告警 ≥ 10 条；趋势图有折线
 - [ ] `docs/demo-assets/demo-vt.dat` 在文件管理器可访问（提前记住路径）
 - [ ] 用 demo-vt.dat 完整走通一次 S5 → S6（判 V 0.999、Agent 跑完）
-- [ ] Jaeger 能查到 api-gateway 的 trace，展开看到 4 个服务
+- [ ] Jaeger 能查到 auth-service 的 trace，展开看到 3 个服务（网关为 Go 版，不产生 span）
 - [ ] Agent /health 三项 true（llm_connected/rag_ready/memory_ready）
 - [ ] 备份视频可播放（≥5 分钟，含完整 S2-S7）
 - [ ] 浏览器只剩 3000 / 16686 两个标签，已退出登录态
@@ -361,7 +361,7 @@ docker exec dev-postgres psql -U fhg -d fhgnet_case -c "DELETE FROM ecg_case_sig
 
 ```bash
 cd C:\Machines\Docker\stacks\docker-services\observability && docker compose up -d
-curl -s http://localhost:16686/api/services   # 期望含 api-gateway 等
+curl -s http://localhost:16686/api/services   # 期望含 auth-service 等
 ```
 
 ### 8.2 若前端 3000 挂了
