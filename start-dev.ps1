@@ -163,11 +163,11 @@ if (-not $SkipServices) {
     }
 
     # 网关（Go）：监听 8080，与服务发现共用本机 Nacos
-    $goGatewayPath = Join-Path $ProjectRoot "gateway-go"
+    $goGatewayPath = Join-Path $ProjectRoot "api-gateway"
     Write-Info "Starting Go api-gateway on port 8080 (Nacos 127.0.0.1:8848)..."
     $env:NACOS_SERVER_ADDR = "127.0.0.1:8848"
     Start-Process -FilePath "go" `
-        -ArgumentList "run", "." `
+        -ArgumentList "run", "./cmd/api-gateway" `
         -WorkingDirectory $goGatewayPath `
         -WindowStyle Minimized `
         -RedirectStandardOutput (Join-Path $goGatewayPath "stdout.log") `
@@ -301,4 +301,4 @@ Write-Host ""
 Write-Host "Useful commands:" -ForegroundColor Yellow
 Write-Host "  Stop infrastructure:  run 'docker compose stop' in C:\Machines\Docker\stacks\docker-services\<each>" -ForegroundColor Gray
 Write-Host "  View Docker logs:     docker logs -f dev-nacos" -ForegroundColor Gray
-Write-Host "  Stop backend procs:   Get-Process java,gateway,gateway-go -ErrorAction SilentlyContinue | Stop-Process" -ForegroundColor Gray
+Write-Host "  Stop backend procs:   Get-Process java,gateway,api-gateway -ErrorAction SilentlyContinue | Stop-Process" -ForegroundColor Gray

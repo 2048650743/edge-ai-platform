@@ -9,7 +9,7 @@ COPY go.mod ./
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
       -ldflags="-s -w -X main.version=${VERSION}" \
-      -o /out/gateway .
+      -o /out/gateway ./cmd/api-gateway
 
 # 运行阶段：scratch + 单个二进制，镜像约 8MB
 FROM scratch

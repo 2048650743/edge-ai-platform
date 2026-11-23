@@ -14,7 +14,7 @@ foreach ($port in $ports) {
     Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | ForEach-Object {
         $procId = $_.OwningProcess
         $proc = Get-Process -Id $procId -ErrorAction SilentlyContinue
-        if ($proc -and $proc.ProcessName -in 'java', 'python', 'node', 'go', 'gateway', 'gateway-go') {
+        if ($proc -and $proc.ProcessName -in 'java', 'python', 'node', 'go', 'gateway', 'api-gateway') {
             Write-Host "停止 $port -> $($proc.ProcessName) (pid=$procId)"
             Stop-Process -Id $procId -Force
         }

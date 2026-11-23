@@ -118,7 +118,7 @@ flowchart TB
 
 ```
 edge-ai-platform/
-├── gateway-go/             # 网关（Go）：路由、CORS、可信头、服务发现
+├── api-gateway/            # 网关（Go）：路由、CORS、可信头、服务发现
 ├── auth-service/           # 认证与 RBAC（Spring Security + JWT）
 ├── case-service/           # 病例、心电信号、医嘱闭环
 ├── review-service/         # 人工复核

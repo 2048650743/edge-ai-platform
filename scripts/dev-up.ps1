@@ -70,7 +70,7 @@ if (-not $SkipJava) {
         Start-DevWindow $svc "$PWD\$svc" "`$env:OTEL_SERVICE_NAME='$svc'; mvn spring-boot:run '-Dspring-boot.run.profiles=dev' $javaArgs"
     }
     # 网关（Go）：最后启动，监听 8080，从本机 Nacos 发现服务
-    Start-DevWindow 'api-gateway :8080' "$PWD\gateway-go" "`$env:NACOS_SERVER_ADDR='127.0.0.1:8848'; go run ."
+    Start-DevWindow 'api-gateway :8080' "$PWD\api-gateway" "`$env:NACOS_SERVER_ADDR='127.0.0.1:8848'; go run ./cmd/api-gateway"
 }
 
 # ---------- 5. 前端 ----------

@@ -362,7 +362,7 @@ services:
 
   api-gateway:
     build:
-      context: ./gateway-go
+      context: ./api-gateway
       dockerfile: Dockerfile
     container_name: fhg-gateway
     environment:

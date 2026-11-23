@@ -1,6 +1,6 @@
-# gateway-go — 极简 API 网关
+# api-gateway — 极简 API 网关
 
-用 **Go 标准库**写的 API 网关：两个文件、零第三方依赖、单个静态二进制。
+用 **Go 标准库**写的 API 网关：零第三方依赖、单个静态二进制。
 
 它的职责只有四件：
 
@@ -12,30 +12,39 @@
 负载均衡、重试、熔断这些不在这里做——由 Compose 里的单实例服务或后续基础设施承担，
 保持代码短、逻辑直白、便于讲解。
 
-## 代码结构
+## 目录结构
 
 ```
-gateway-go/
-├── main.go        # 配置、路由表、启动、健康检查
-├── proxy.go       # 转发、路由匹配、CORS、可信头、Nacos 解析
-├── gateway_test.go
-└── Dockerfile     # scratch 镜像
+api-gateway/
+├── cmd/
+│   └── api-gateway/
+│       └── main.go          # 入口：读配置、启动 HTTP、优雅退出、健康检查
+├── internal/                # 内部实现，外部模块无法 import
+│   ├── config/
+│   │   └── config.go        # 配置结构、默认值、环境变量覆盖、路由表
+│   ├── discovery/
+│   │   └── resolver.go      # 服务发现：UPSTREAM_* > Nacos > 静态地址
+│   └── gateway/
+│       ├── handler.go       # 组装处理器、健康检查、反向代理
+│       ├── router.go        # 路由匹配（/**、/*、精确）与路径重写
+│       ├── cors.go          # CORS 白名单与预检
+│       └── trusted.go       # 可信头剥离/注入
+├── Makefile                 # build / run / vet / fmt / healthcheck / docker
+├── Dockerfile               # scratch 镜像
+├── go.mod
+└── README.md
 ```
 
-生产代码约 600 行（含注释），其中：
+这是 Go 社区通行的布局（`cmd` 放入口、`internal` 放实现）：
 
-| 部分 | 大约行数 |
-|---|---|
-| 路由表 + 默认配置 | 120 |
-| Nacos 解析（带缓存 / 静态回退） | 150 |
-| 转发 + 路由匹配 + 路径重写 | 90 |
-| CORS + 可信头 | 70 |
-| 启动 / 健康检查 | 100 |
+- `cmd/` 每个子目录对应一个可执行程序，方便以后加 `cmd/gateway-cli` 之类；
+- `internal/` 由编译器强制「只能本模块使用」，避免被别的项目当库引用；
+- 没有 `go.sum`：本项目零第三方依赖，`go.sum` 只在引入外部模块后才会生成。
 
 ## 路由表
 
-路由按声明顺序匹配，第一条命中即生效。和原 Spring Cloud Gateway 的
-`application.yml` 一一对应。
+路由在 `internal/config/config.go` 的 `defaultRoutes()` 里，按声明顺序匹配，第一条命中即生效。
+和原 Spring Cloud Gateway 的 `application.yml` 一一对应。
 
 | 前缀 | 上游服务 | 说明 |
 |---|---|---|
@@ -100,32 +109,26 @@ GET /nacos/v1/ns/instance/list?serviceName=auth-service&healthyOnly=true
 | GET | `/actuator/health` | 健康检查，返回 `{"status":"UP"}` |
 | `-healthcheck` | 命令行参数 | 容器健康检查，无需 curl |
 
-## 可信头规则
-
-- 所有请求：删除 `X-Internal-Token` 和 `X-Tenant-Id`（防止外部伪造）
-- `/api/agent/**`、`/ws/agent/**`：注入网关持有的 `INTERNAL_TOKEN`
-- 其余请求：不带内部令牌
-
-这等价于原 Java 的 `TrustedHeaderFilter`。
-
 ## 本地运行
 
 要求 Go 1.23+。
 
 ```bash
 # 只用静态地址
-NACOS_DISCOVERY_ENABLED=false go run .
+NACOS_DISCOVERY_ENABLED=false go run ./cmd/api-gateway
 
 # 连本机 Nacos
-NACOS_SERVER_ADDR=127.0.0.1:8848 go run .
+NACOS_SERVER_ADDR=127.0.0.1:8848 go run ./cmd/api-gateway
 ```
+
+或者用 Makefile：
 
 ```bash
-go test ./...
+make run          # 等价于 go run ./cmd/api-gateway
+make build        # 编译到 bin/api-gateway
+make vet          # go vet ./...
+make healthcheck  # 检查本机 /actuator/health
 ```
-
-测试覆盖：路径匹配、路径重写、CORS 白名单、Nacos 解析与静态回退、
-可信头剥离/注入、真实转发链路（含 SSE 逐块下发和 WebSocket 101 升级）。
 
 ## 部署
 
@@ -139,13 +142,12 @@ docker build -t api-gateway .
 
 | | 旧 Java（Spring Cloud Gateway） | 现在（Go 标准库） |
 |---|---|---|
-| 代码 | 127 行 yml + 65 行 Filter + 74 行 pom | 2 个 Go 文件 |
+| 代码 | 127 行 yml + 65 行 Filter + 74 行 pom | 4 个 Go 包，约 600 行 |
 | 依赖 | Spring Boot/Cloud、Nacos Starter | 标准库 |
 | 启动 | 20–40 秒 | 毫秒级 |
 | 镜像 | 数百 MB | 约 15 MB |
 | 路由 | yml 声明 | 代码里的路由表 |
-| 服务发现 | Nacos Starter | 80 行 Nacos 轮询 |
-| CORS / 可信头 | 框架 + Filter | 70 行中间件 |
+| 服务发现 | Nacos Starter | 自写 Nacos 轮询 |
 
-代码看起来比 Java 的 yml 多，是因为“配置”和“服务发现”在 Java 里由框架隐藏，
+代码看起来比 Java 的 yml 多，是因为「配置」和「服务发现」在 Java 里由框架隐藏，
 这里显式写出来了；好处是每一行都能讲清楚，且运行时不背 JVM 的包袱。

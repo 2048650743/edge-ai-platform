@@ -55,24 +55,24 @@ jobs:
         working-directory: ${{ matrix.service }}
         run: mvn -B -q -DskipTests compile
 
-  gateway-go:
-    name: gateway-go
+  api-gateway:
+    name: api-gateway
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: gateway-go/go.mod
+          go-version-file: api-gateway/go.mod
           cache: false
       - name: Vet
-        working-directory: gateway-go
+        working-directory: api-gateway
         run: go vet ./...
       - name: Test
-        working-directory: gateway-go
+        working-directory: api-gateway
         run: go test ./...
       - name: Build
-        working-directory: gateway-go
-        run: go build -trimpath -ldflags="-s -w" -o /tmp/gateway .
+        working-directory: api-gateway
+        run: go build -trimpath -ldflags="-s -w" -o /tmp/gateway ./cmd/api-gateway
 
   compose-validate:
     name: docker compose config

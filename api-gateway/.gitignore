@@ -1,3 +1,4 @@
 /gateway
 /gateway.exe
 *.exe
+/bin/

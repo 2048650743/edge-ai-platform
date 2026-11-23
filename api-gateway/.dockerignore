@@ -1,6 +1,9 @@
 # 构建上下文只保留源码
 .git
 .gitignore
+.idea
 README.md
+bin
+*.exe
 *_test.go
 *.md

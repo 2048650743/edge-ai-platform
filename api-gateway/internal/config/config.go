@@ -1,88 +1,16 @@
-// api-gateway：一个用 Go 标准库写的极简网关。
+// Package config 定义网关的配置：端口、CORS 白名单、路由表、上游地址与可信头治理。
 //
-// 它只做四件事：
-//  1. 按路由表把请求转发给对应服务（ReverseProxy）
-//  2. 用 Nacos 拿到服务实例地址（拿不到就退回写死的地址）
-//  3. 处理 CORS 预检
-//  4. 剥离客户端伪造的可信头，给 agent 路由注入内部令牌
-//
-// 没有第三方库。SSE 和 WebSocket 由 httputil.ReverseProxy 原生支持。
-package main
+// 默认值写在代码里，用环境变量覆盖（名字与 docker-compose 一致），
+// 所以不需要额外的配置文件。
+package config
 
 import (
-	"context"
-	"errors"
-	"fmt"
-	"io"
-	"log/slog"
-	"net"
-	"net/http"
 	"os"
-	"os/signal"
 	"strconv"
 	"strings"
-	"syscall"
-	"time"
 )
 
-// version 由 Dockerfile 的 -ldflags "-X main.version=..." 注入。
-var version = "dev"
-
-func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "-healthcheck" || os.Args[1] == "--healthcheck") {
-		os.Exit(healthcheck())
-	}
-
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	slog.SetDefault(logger)
-
-	cfg := loadConfig()
-	resolver, err := newResolver(cfg)
-	if err != nil {
-		logger.Error("initialize discovery failed", "error", err)
-		os.Exit(1)
-	}
-
-	addr := net.JoinHostPort(cfg.Addr, strconv.Itoa(cfg.Port))
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           buildHandler(cfg, resolver),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		// 不设 WriteTimeout：SSE / WebSocket 长连接需要一直保持。
-	}
-
-	logger.Info("api-gateway starting",
-		"addr", addr,
-		"routes", len(cfg.Routes),
-		"discovery", resolver.describe(),
-		"version", version,
-	)
-
-	serverErr := make(chan error, 1)
-	go func() { serverErr <- srv.ListenAndServe() }()
-
-	stop, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer cancel()
-
-	select {
-	case err := <-serverErr:
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("server failed", "error", err)
-			os.Exit(1)
-		}
-	case <-stop.Done():
-		logger.Info("shutdown signal received")
-		ctx, cancelShutdown := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancelShutdown()
-		_ = srv.Shutdown(ctx)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// 配置：默认值写在代码里，用环境变量覆盖（与 docker-compose 同名）
-// ---------------------------------------------------------------------------
-
+// Config 是网关运行所需的全部配置。
 type Config struct {
 	Addr       string
 	Port       int
@@ -112,21 +40,9 @@ type Route struct {
 	AddPrefix   string // 去掉后加上的前缀
 }
 
-func loadConfig() *Config {
-	cfg := &Config{
-		Port:                8080,
-		CORS:                []string{"http://localhost:5173", "http://localhost:3000", "http://localhost:8081"},
-		CORSMaxAge:          1800,
-		NacosAddr:           "nacos:8848",
-		NacosEnabled:        true,
-		RefreshSec:          5,
-		InternalTokenHeader: "X-Internal-Token",
-		TenantHeader:        "X-Tenant-Id",
-		InternalTokenEnv:    "INTERNAL_TOKEN",
-		Routes:              defaultRoutes(),
-		Statics:             defaultStatics(),
-		Upstreams:           upstreamOverrides(),
-	}
+// Load 先取默认值，再用环境变量逐项覆盖。
+func Load() *Config {
+	cfg := defaults()
 
 	if v := os.Getenv("GATEWAY_ADDR"); v != "" {
 		cfg.Addr = v
@@ -154,6 +70,23 @@ func loadConfig() *Config {
 		}
 	}
 	return cfg
+}
+
+func defaults() *Config {
+	return &Config{
+		Port:                8080,
+		CORS:                []string{"http://localhost:5173", "http://localhost:3000", "http://localhost:8081"},
+		CORSMaxAge:          1800,
+		NacosAddr:           "nacos:8848",
+		NacosEnabled:        true,
+		RefreshSec:          5,
+		InternalTokenHeader: "X-Internal-Token",
+		TenantHeader:        "X-Tenant-Id",
+		InternalTokenEnv:    "INTERNAL_TOKEN",
+		Routes:              defaultRoutes(),
+		Statics:             defaultStatics(),
+		Upstreams:           upstreamOverrides(),
+	}
 }
 
 // defaultRoutes 与旧 Spring Cloud Gateway 的 application.yml 一一对应，顺序也一致。
@@ -195,6 +128,7 @@ func defaultStatics() map[string]string {
 	}
 }
 
+// upstreamOverrides 把 UPSTREAM_AUTH_SERVICE 这类变量转成服务名到地址的映射。
 func upstreamOverrides() map[string]string {
 	out := map[string]string{}
 	for _, kv := range os.Environ() {
@@ -227,26 +161,4 @@ func parseBool(v string, fallback bool) bool {
 	default:
 		return fallback
 	}
-}
-
-// healthcheck 供 docker healthcheck 使用，避免镜像里额外安装 curl。
-func healthcheck() int {
-	port := 8080
-	if v := os.Getenv("GATEWAY_PORT"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			port = n
-		}
-	}
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/actuator/health")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "healthcheck failed:", err)
-		return 1
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode != http.StatusOK {
-		return 1
-	}
-	return 0
 }
